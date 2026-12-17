@@ -1,0 +1,50 @@
+/* ════════════════════════════════════════════════════════════
+   Affichage ordinateur (écrans > 720 px) : en-tête compact,
+   la liste occupe toute la largeur et le reste de la hauteur.
+   ════════════════════════════════════════════════════════════ */
+@media (min-width:721px) {
+  /* En-tête : une ligne (logo · chiffres · compte), puis opérateur + onglets sur une ligne */
+  #app-header, html.light #app-header { display:grid; grid-template-columns:auto 1fr; align-items:end; column-gap:24px; padding:0 20px !important; }
+  #app-header > .header-top { grid-column:1 / -1; padding:8px 0 6px !important; gap:16px; flex-wrap:nowrap; }
+  #app-header > #gs-banner { grid-column:1 / -1; }
+  .logo-icon { width:32px !important; height:32px !important; border-radius:8px !important; }
+  .logo-icon::after { font-size:12px !important; }
+  .logo-title { font-size:15px !important; }
+  .logo-sub { font-size:9px !important; }
+  .stats-bar { flex-wrap:nowrap; gap:22px !important; margin-left:auto; margin-right:8px; }
+  .stat-val { font-size:18px !important; }
+  .stat-lbl { font-size:9.5px !important; }
+  .user-info { display:flex; align-items:center; gap:10px; }
+  .user-info > div:first-child { margin:0 !important; }
+  .user-info > div:last-child { flex-wrap:nowrap !important; }
+  .user-info > div:last-child > div { display:flex; align-items:center; gap:8px; text-align:right; }
+  .user-info .btn[onclick="logout()"] { margin:0 !important; }
+  #theme-toggle { padding:5px 10px !important; font-size:12px !important; }
+
+  #space-bar { grid-column:1; flex-direction:row !important; align-items:center; gap:10px !important; padding:0 0 8px !important; }
+  .op-row { gap:6px !important; }
+  .op-btn { min-width:0 !important; padding:5px 14px !important; font-size:13.5px !important; border-radius:8px !important; }
+  .op-btn.active { padding:4px 13px !important; }
+  .op-subs { gap:4px !important; padding-left:10px; border-left:1px solid var(--brd); }
+  .sp-btn { padding:5px 12px !important; font-size:12.5px !important; }
+  #nav-tabs { grid-column:2; align-self:end; }
+  #app-header:not(:has(#space-bar)) #nav-tabs { grid-column:1 / -1; }
+  #nav-tabs button, html.light #nav-tabs button { padding:9px 11px !important; font-size:13px !important; }
+
+  /* Contenu pleine largeur */
+  #main, #space-main { max-width:none !important; padding:12px 20px 16px !important; }
+  .filters { flex-wrap:nowrap; gap:6px !important; margin-bottom:8px !important; }
+  .filters input { min-width:220px !important; }
+  .filters select { width:auto !important; flex:0 1 180px; }
+  .filters .btn { padding:7px 12px !important; white-space:nowrap; flex:0 0 auto; }
+  .result-count { margin:0 2px 6px !important; }
+
+  /* La liste prend toute la hauteur restante de l'écran */
+  #view-db .tbl-wrap-scroll { max-height:calc(100vh - 205px) !important; min-height:300px; }
+  #main-table td { padding:6px 8px !important; }
+  #main-table thead th { padding:8px !important; }
+}
+@media (min-width:721px) and (max-width:1180px) {
+  .filters { flex-wrap:wrap; }
+  .stats-bar { gap:14px !important; }
+}
