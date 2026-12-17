@@ -100,3 +100,66 @@
     };
   }
 })();
+
+// ═══════════════════════════════════════════════════════════════════
+//  L'admin peut aussi faire une demande (onglet « Nouvelle demande »),
+//  comme un RH, pour n'importe quelle société.
+// ═══════════════════════════════════════════════════════════════════
+(function () {
+  function isAdm() { return STATE.auth && STATE.auth.role === "admin"; }
+
+  // Liste des sociétés du formulaire : toutes pour l'admin, les siennes pour un RH
+  function fillSocietes() {
+    var sel = document.getElementById("rh-societe");
+    if (!sel || !STATE.auth) return;
+    var list = isAdm() ? SOCIETES : (STATE.auth.companies && STATE.auth.companies.length ? STATE.auth.companies : [STATE.auth.company]).filter(Boolean);
+    if (!list.length) return;
+    var cur = sel.value;
+    sel.innerHTML = (isAdm() ? '<option value="">— Choisir —</option>' : "") +
+      list.map(function (c) { return "<option" + (c === cur ? " selected" : "") + ">" + String(c).replace(/[&<>"]/g, function (x) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[x]; }) + "</option>"; }).join("");
+    var sub = document.getElementById("rh-submitter");
+    if (sub && isAdm()) sub.textContent = STATE.auth.name + " — Admin";
+  }
+  var _sa = startApp;
+  startApp = function () { _sa.apply(this, arguments); fillSocietes(); };
+  var _sv = showView;
+  showView = function (v) { _sv.apply(this, arguments); if (v === "rh") fillSocietes(); };
+
+  // Pour l'admin, l'enregistrement passe par la synchronisation habituelle
+  // (évite un double envoi) et la demande est marquée « Admin ».
+  var _submit = submitRH;
+  submitRH = function () {
+    if (!isAdm()) return _submit.apply(this, arguments);
+    var msisdn = normMsisdn(document.getElementById("rh-msisdn").value.trim());
+    if (!msisdn) { showToast("MSISDN obligatoire", "warn"); return; }
+    var soc = document.getElementById("rh-societe").value;
+    if (!soc) { showToast("Choisissez la société", "warn"); return; }
+    var val = function (id) { var e = document.getElementById(id); return e ? e.value.trim() : ""; };
+    STATE.requests.push({
+      _uid: uid(), date: fmtNow(), action: STATE.rhAction, msisdn: msisdn,
+      dotation: document.getElementById("rh-dotation").value,
+      nom: val("rh-nom"), fonction: val("rh-fonction"), societe: soc, zone: val("rh-zone"),
+      imsi: val("rh-imsi"), motif: val("rh-motif"),
+      rh_name: STATE.auth.name, rh_company: "Admin",
+      status: STATE.rhAction === "AJOUT" ? "PENDING_FACTURE" : "PENDING"
+    });
+    saveAll(); updateStats(); buildNav();
+    showToast("✅ Demande enregistrée");
+    document.getElementById("rh-sent-box").style.display = "block";
+    document.getElementById("rh-form-box").style.display = "none";
+  };
+
+  // Import multiple par l'admin : sociétés du fichier conservées, marqué « Admin »
+  if (typeof submitRHDemandes === "function") {
+    var _multi = submitRHDemandes;
+    submitRHDemandes = function () {
+      var before = STATE.requests.length;
+      var r = _multi.apply(this, arguments);
+      if (isAdm()) {
+        STATE.requests.slice(before).forEach(function (q) { q.rh_company = "Admin"; });
+        saveAll();
+      }
+      return r;
+    };
+  }
+})();
