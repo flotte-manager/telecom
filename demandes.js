@@ -163,3 +163,92 @@
     };
   }
 })();
+
+// ═══════════════════════════════════════════════════════════════════
+//  Retrait / Dotation : choisir le numéro dans une liste qui se filtre
+//  en tapant un numéro ou un nom (seulement les lignes visibles par
+//  l'utilisateur : sa société pour un RH, tout pour l'admin).
+// ═══════════════════════════════════════════════════════════════════
+(function () {
+  var picked = null;
+  var esc3 = function (s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); };
+  var digits = function (s) { return String(s || "").replace(/\D/g, ""); };
+  function choosing() { return STATE.rhAction === "RETRAIT" || STATE.rhAction === "DOTATION"; }
+
+  function setup() {
+    var inp = document.getElementById("rh-msisdn");
+    if (!inp || inp.dataset.pick) return;
+    inp.dataset.pick = 1; inp.setAttribute("autocomplete", "off");
+    var wrap = inp.parentNode; wrap.style.position = "relative";
+    var list = document.createElement("div"); list.id = "rh-pick-list"; list.className = "pick-list"; list.style.display = "none";
+    var info = document.createElement("div"); info.id = "rh-pick-info"; info.className = "pick-info"; info.style.display = "none";
+    wrap.appendChild(list); wrap.appendChild(info);
+
+    function show() {
+      if (!choosing()) { list.style.display = "none"; return; }
+      var q = inp.value.trim().toLowerCase(), qd = digits(q);
+      var rows = STATE.records.filter(function (r) {
+        if (!q) return true;
+        return (qd.length >= 2 && digits(r.msisdn).indexOf(qd) >= 0) ||
+               String(r.nom || "").toLowerCase().indexOf(q) >= 0 ||
+               String(r.fonction || "").toLowerCase().indexOf(q) >= 0;
+      });
+      rows.sort(function (a, b) { return String(a.nom || "").localeCompare(String(b.nom || "")); });
+      var shown = rows.slice(0, 60);
+      list.innerHTML = shown.length ? shown.map(function (r, i) {
+        return '<div class="pick-item" data-i="' + i + '"><div><b>' + (esc3(r.nom) || "<i>Sans nom</i>") + '</b><span>' + esc3(r.fonction || "") + (r.societe ? " · " + esc3(r.societe) : "") + "</span></div>" +
+          '<div class="pick-r"><span class="mono">' + esc3(r.msisdn) + "</span><span>" + (r.dotation ? parseInt(r.dotation, 10).toLocaleString("fr-FR") + " F" : "") + "</span></div></div>";
+      }).join("") + (rows.length > shown.length ? '<div class="pick-more">' + (rows.length - shown.length) + " autres — précisez la recherche</div>" : "")
+        : '<div class="pick-more">Aucun numéro trouvé</div>';
+      list.style.display = "block";
+      list.querySelectorAll(".pick-item").forEach(function (el) {
+        el.onmousedown = function (e) { e.preventDefault(); choose(shown[+el.dataset.i]); };
+      });
+    }
+    function choose(r) {
+      picked = r; inp.value = r.msisdn; list.style.display = "none";
+      info.innerHTML = "✓ <b>" + esc3(r.nom || "Sans nom") + "</b> · " + esc3(r.fonction || "") + (r.societe ? " · " + esc3(r.societe) : "") +
+        (r.dotation ? " · dotation actuelle <b>" + parseInt(r.dotation, 10).toLocaleString("fr-FR") + " FCFA</b>" : "");
+      info.style.display = "block";
+    }
+    inp.placeholder = "Tapez un numéro ou un nom…";
+    inp.addEventListener("focus", show);
+    inp.addEventListener("input", function () { picked = null; info.style.display = "none"; show(); });
+    inp.addEventListener("blur", function () { setTimeout(function () { list.style.display = "none"; }, 150); });
+    inp.addEventListener("keydown", function (e) {
+      if (e.key === "Enter" && list.style.display === "block") {
+        var first = list.querySelector(".pick-item"); if (first) { e.preventDefault(); first.dispatchEvent(new MouseEvent("mousedown")); }
+      }
+    });
+  }
+
+  // Placeholder selon le type de demande
+  var _sel = selectRHAction;
+  selectRHAction = function (action) {
+    _sel.apply(this, arguments); setup();
+    var inp = document.getElementById("rh-msisdn"), info = document.getElementById("rh-pick-info");
+    if (inp) inp.placeholder = action === "AJOUT" ? "07XXXXXXXX" : "Tapez un numéro ou un nom…";
+    if (info && action === "AJOUT") info.style.display = "none";
+    picked = null;
+  };
+
+  // À l'envoi d'un retrait / dotation : compléter avec la fiche du numéro
+  var _sub = submitRH;
+  submitRH = function () {
+    if (choosing()) {
+      var m = normMsisdn(document.getElementById("rh-msisdn").value.trim());
+      var r = picked && normMsisdn(picked.msisdn) === m ? picked : STATE.records.find(function (x) { return normMsisdn(x.msisdn) === m; });
+      if (!r) { showToast("Choisissez un numéro dans la liste", "warn"); return; }
+      var put = function (id, v) { var e = document.getElementById(id); if (e && !e.value.trim()) e.value = v || ""; };
+      put("rh-nom", r.nom); put("rh-fonction", r.fonction); put("rh-zone", r.zone); put("rh-imsi", r.imsi);
+      var s = document.getElementById("rh-societe");
+      if (s && r.societe) { if (![].some.call(s.options, function (o) { return o.value === r.societe; })) s.add(new Option(r.societe, r.societe)); s.value = r.societe; }
+    }
+    var out = _sub.apply(this, arguments);
+    picked = null; var info = document.getElementById("rh-pick-info"); if (info) info.style.display = "none";
+    return out;
+  };
+
+  var _sv2 = showView;
+  showView = function (v) { _sv2.apply(this, arguments); if (v === "rh") setup(); };
+})();
