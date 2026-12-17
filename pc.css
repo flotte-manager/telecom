@@ -54,3 +54,12 @@
 #login-screen .app-credit { padding-top:18px; }
 .app-credit-main { display:none; }
 #app-screen[style*="block"] ~ .app-credit-main, body:has(#app-screen[style*="block"]) .app-credit-main { display:block; }
+
+/* Modifier la dotation d'une demande */
+.dot-grid { display:grid; grid-template-columns:repeat(4,1fr); gap:6px; }
+.dot-chip { border:1px solid var(--brd); background:var(--s1); color:var(--text); border-radius:8px; padding:9px 4px; font:600 13px var(--font); cursor:pointer; font-variant-numeric:tabular-nums; }
+.dot-chip:hover { border-color:var(--muted); }
+.dot-chip.on { background:var(--yellow); border-color:var(--yellow); color:#fff; }
+html:not(.light) .dot-chip.on { color:#0f1218; }
+.dot-edit-sm { margin-left:6px; border:1px solid var(--brd); background:var(--s1); border-radius:6px; padding:1px 5px; cursor:pointer; font-size:11px; }
+@media (max-width:420px) { .dot-grid { grid-template-columns:repeat(3,1fr); } }
