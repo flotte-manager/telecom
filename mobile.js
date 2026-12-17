@@ -66,6 +66,7 @@
       var txt = (FILT_OPEN ? "✕ Fermer" : "Filtres") + (n && !FILT_OPEN ? " (" + n + ")" : "");
       if (b.textContent !== txt) b.textContent = txt;
       b.classList.toggle("on", n > 0);
+      ctxRow(bar);
     });
     // Bouton « + » flottant pour ajouter un numéro (admin, flotte mobile)
     var admin = typeof STATE !== "undefined" && STATE && STATE.auth && STATE.auth.role === "admin";
@@ -79,6 +80,33 @@
       document.body.appendChild(fab);
     } else if (!show && fab) fab.remove();
   }
+  // Rappel de l'espace affiché (MTN / Orange · Flotte mobile / Internet & LS / SIM GPS),
+  // avec les autres services de l'opérateur pour passer de l'un à l'autre.
+  function ctxRow(bar) {
+    var op = document.querySelector("#space-bar .op-btn.active");
+    var subs = document.querySelectorAll("#space-bar .sp-btn");
+    var opName = op ? op.getAttribute("data-op") : (typeof OPERATEUR !== "undefined" ? OPERATEUR : "MTN");
+    var cur = document.querySelector("#space-bar .sp-btn.active");
+    var key = opName + "|" + Array.prototype.map.call(subs, function (b) { return b.dataset.sp + (b.classList.contains("active") ? "*" : ""); }).join(",");
+    var row = bar.querySelector(".m-ctx");
+    if (row && row.dataset.k === key) return;
+    if (!row) { row = document.createElement("div"); row.className = "m-ctx"; bar.insertBefore(row, bar.firstChild); }
+    row.dataset.k = key;
+    var color = opName === "Orange" ? "var(--orange-op)" : "var(--mtn)";
+    row.innerHTML = '<span class="m-ctx-op"><i style="background:' + color + '"></i>' + opName + "</span>";
+    if (subs.length) {
+      subs.forEach(function (b) {
+        var x = document.createElement("button"); x.type = "button";
+        x.textContent = b.textContent; if (b.classList.contains("active")) x.className = "on";
+        x.onclick = function () { if (!x.classList.contains("on") && window.FlotteSpaces) FlotteSpaces.switchSpace(b.dataset.sp); };
+        row.appendChild(x);
+      });
+    } else {
+      var lbl = document.createElement("span"); lbl.className = "m-ctx-op"; lbl.style.fontWeight = "500";
+      lbl.textContent = "· " + (cur ? cur.textContent : "Flotte mobile"); row.appendChild(lbl);
+    }
+  }
+
   // Ombre sous la barre quand elle flotte au-dessus de la liste
   window.addEventListener("scroll", function () {
     document.querySelectorAll(".m-bar").forEach(function (bar) {
