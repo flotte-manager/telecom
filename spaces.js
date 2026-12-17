@@ -126,19 +126,30 @@ function buildSpaceBar() {
     bar = document.createElement("div"); bar.id = "space-bar";
     var nav = document.getElementById("nav-tabs"); nav.parentNode.insertBefore(bar, nav);
   }
-  var vis = visibleSpaces();
-  bar.innerHTML = ORDER.map(function (g, gi) {
-    var keys = g[1].filter(function (k) { return vis.indexOf(k) >= 0; });
-    if (!keys.length) return "";
-    return (gi ? '<span class="sp-sep"></span>' : "") + '<div class="sp-group"><span class="sp-op"><span class="sp-dot" style="background:' + OP_COLOR[g[0]] + '"></span>' + g[0] + "</span>" +
-      keys.map(function (k) { return '<button class="sp-btn' + (k === CUR ? " active" : "") + '" data-sp="' + k + '">' + SPACES[k].label + "</button>"; }).join("") + "</div>";
-  }).join("");
+  // Ligne 1 : deux boutons opérateur. Ligne 2 : les services de l'opérateur choisi.
+  var vis = visibleSpaces(), curOp = SPACES[CUR].op;
+  var ops = ORDER.filter(function (g) { return g[1].some(function (k) { return vis.indexOf(k) >= 0; }); });
+  var subs = (ops.find(function (g) { return g[0] === curOp; }) || ops[0])[1].filter(function (k) { return vis.indexOf(k) >= 0; });
+  bar.innerHTML = '<div class="op-row">' + ops.map(function (g) {
+      return '<button class="op-btn op-' + g[0].toLowerCase() + (g[0] === curOp ? " active" : "") + '" data-op="' + g[0] + '"><span class="sp-dot" style="background:' + OP_COLOR[g[0]] + '"></span>' + g[0] + "</button>";
+    }).join("") + "</div>" +
+    (subs.length > 1 ? '<div class="op-subs">' + subs.map(function (k) {
+      return '<button class="sp-btn' + (k === CUR ? " active" : "") + '" data-sp="' + k + '">' + SPACES[k].label + "</button>";
+    }).join("") + "</div>" : "");
+  bar.querySelectorAll(".op-btn").forEach(function (b) {
+    b.onclick = function () {
+      var op = b.dataset.op; if (op === SPACES[CUR].op) return;
+      var last = null; try { last = localStorage.getItem("flotte_space_" + op); } catch (e) {}
+      var keys = ORDER.find(function (g) { return g[0] === op; })[1].filter(function (k) { return vis.indexOf(k) >= 0; });
+      switchSpace(last && keys.indexOf(last) >= 0 ? last : keys[0]);
+    };
+  });
   bar.querySelectorAll(".sp-btn").forEach(function (b) { b.onclick = function () { switchSpace(b.dataset.sp); }; });
 }
 
 async function switchSpace(k) {
   CUR = k;
-  try { localStorage.setItem("flotte_space", k); } catch (e) {}
+  try { localStorage.setItem("flotte_space", k); localStorage.setItem("flotte_space_" + SPACES[k].op, k); } catch (e) {}
   buildSpaceBar();
   if (SPACES[k].builtin && window.setOperateur) await window.setOperateur(SPACES[k].op);
   if (CUR !== k) return;

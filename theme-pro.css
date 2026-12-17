@@ -53,7 +53,15 @@ html.light #user-name-display { color:var(--muted) !important; }
 #nav-tabs button.active, html.light #nav-tabs button.active { color:var(--text); font-weight:600; border-bottom-color:var(--yellow); }
 
 /* ── Sélecteur d'espaces ─────────────────────────────── */
-#space-bar { display:flex; align-items:center; gap:18px; padding:2px 0 10px; overflow-x:auto; scrollbar-width:none; }
+#space-bar { display:flex; flex-direction:column; gap:10px; padding:2px 0 10px; }
+.op-row { display:flex; gap:10px; }
+.op-btn { flex:0 0 auto; min-width:120px; display:flex; align-items:center; justify-content:center; gap:8px; border:1px solid var(--brd); background:var(--s1); color:var(--dim); border-radius:10px; padding:10px 22px; font:600 15px var(--font); cursor:pointer; }
+.op-btn:hover { border-color:var(--muted); color:var(--text); }
+.op-btn.active { color:var(--text); border-width:2px; padding:9px 21px; }
+.op-btn.op-mtn.active { border-color:var(--mtn); background:color-mix(in srgb, var(--mtn) 14%, var(--s1)); }
+.op-btn.op-orange.active { border-color:var(--orange-op); background:color-mix(in srgb, var(--orange-op) 14%, var(--s1)); }
+.op-subs { display:flex; gap:6px; overflow-x:auto; scrollbar-width:none; }
+.op-subs::-webkit-scrollbar { display:none; }
 #space-bar::-webkit-scrollbar { display:none; }
 .sp-group { display:flex; align-items:center; gap:6px; flex-shrink:0; }
 .sp-op { font-size:11px; font-weight:600; color:var(--muted); text-transform:uppercase; letter-spacing:.08em; display:flex; align-items:center; gap:6px; margin-right:2px; }
