@@ -117,7 +117,11 @@ var fmtN = function (n) { n = parseInt(n, 10); return isNaN(n) ? "—" : n.toLoc
 var keyOf = function (n) { var s = String(n || "").trim(); return /^\+?\d[\d\s.-]{7,}$/.test(s) ? s.replace(/\D/g, "").slice(-9) : s.toLowerCase(); };
 function label(sp, c) { return (sp.labels && sp.labels[c]) || F[c]; }
 function isAdmin() { return STATE.auth && STATE.auth.role === "admin"; }
-function visibleSpaces() { return Object.keys(SPACES).filter(function (k) { return isAdmin() || SPACES[k].rh; }); }
+function visibleSpaces() {
+  // Cellule de contrôle : uniquement les SIM GPS Orange, en consultation
+  if (STATE.auth && STATE.auth.role === "gps") return ["orange_gps"];
+  return Object.keys(SPACES).filter(function (k) { return isAdmin() || SPACES[k].rh; });
+}
 
 // ── Barre des espaces dans l'en-tête ──
 function buildSpaceBar() {
@@ -516,7 +520,7 @@ startApp = function () {
   _origStartApp.apply(this, arguments);
   tidyChrome(); buildNav();
   var saved = null; try { saved = localStorage.getItem("flotte_space"); } catch (e) {}
-  CUR = saved && SPACES[saved] && visibleSpaces().indexOf(saved) >= 0 ? saved : "mtn_mobile";
+  CUR = saved && SPACES[saved] && visibleSpaces().indexOf(saved) >= 0 ? saved : visibleSpaces()[0];
   buildSpaceBar(); switchSpace(CUR);
   startSpaceRealtime();
 };

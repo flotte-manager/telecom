@@ -47,7 +47,7 @@ Deno.serve(async (req) => {
     const password = String(body.password || "");
     const name = String(body.name || "").trim();
     const company = String(body.company || "").trim();
-    const role = body.role === "admin" ? "admin" : "rh";
+    const role = body.role === "admin" ? "admin" : body.role === "gps" ? "gps" : "rh";
     if (!email || !name || (role === "rh" && !company)) return json({ error: "Nom, email et société obligatoires" }, 400);
     if (password.length < 8) return json({ error: "Mot de passe trop court (8 caractères minimum)" }, 400);
     const { data: created, error } = await admin.auth.admin.createUser({

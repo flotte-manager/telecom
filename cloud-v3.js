@@ -356,7 +356,7 @@ async function callRHUsers(payload) {
 async function loadRHUsers() {
   try {
     var d = await callRHUsers({ action: "list" });
-    STATE.rhUsers = (d.users || []).filter(function (u) { return u.role === "rh"; }).map(function (u) {
+    STATE.rhUsers = (d.users || []).filter(function (u) { return u.role === "rh" || u.role === "gps"; }).map(function (u) {
       return { _uid: u.user_id, name: u.name, company: u.company, extra: u.extra_companies || [], login: u.email,
                createdAt: u.created_at ? new Date(u.created_at).toLocaleDateString("fr-FR") : "" };
     });
@@ -413,7 +413,8 @@ createUser = async function () {
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { showUserMsg("Adresse email invalide", "red"); return; }
   if (password.length < 8) { showUserMsg("Mot de passe : 8 caractères minimum (ou laissez vide)", "red"); return; }
   try {
-    await callRHUsers({ action: "create", name: name, email: email, company: company, password: password });
+    var gps = company === "__GPS__";
+    await callRHUsers({ action: "create", name: name, email: email, company: gps ? "CELLULE CONTRÔLE" : company, role: gps ? "gps" : "rh", password: password });
     await loadRHUsers(); renderUsers();
     ["new-user-name", "new-user-login", "new-user-password"].forEach(function (id) { document.getElementById(id).value = ""; });
     showCredentials(name, email, password);
