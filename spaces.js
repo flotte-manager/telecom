@@ -103,7 +103,7 @@ var F = {
 var SPACES = {
   mtn_mobile:      { op: "MTN", label: "Flotte mobile", builtin: true, rh: true },
   mtn_internet:    { op: "MTN", label: "Internet & LS", table: "mtn_internet", parser: "mtn", cols: ["numero", "titulaire", "formule", "site", "montant"], labels: { numero: "Ligne / identifiant", titulaire: "Abonné" } },
-  orange_mobile:   { op: "Orange", label: "Flotte mobile", table: "orange_mobile", parser: "orange", rh: true, cols: ["numero", "titulaire", "fonction", "societe", "site", "formule", "montant"] },
+  orange_mobile:   { op: "Orange", label: "Flotte mobile", builtin: true, rh: true },
   orange_internet: { op: "Orange", label: "Internet & LS", table: "orange_internet", parser: "orange_internet", cols: ["numero", "titulaire", "formule", "site", "montant"], labels: { numero: "Login / N° ADSL", titulaire: "N° ou login associé" } },
   orange_gps:      { op: "Orange", label: "SIM GPS", table: "orange_gps", parser: "orange", cols: ["numero", "titulaire", "site", "formule", "montant"], labels: { titulaire: "Véhicule / engin", site: "Site / chantier" } }
 };
@@ -136,16 +136,19 @@ function buildSpaceBar() {
   bar.querySelectorAll(".sp-btn").forEach(function (b) { b.onclick = function () { switchSpace(b.dataset.sp); }; });
 }
 
-function switchSpace(k) {
+async function switchSpace(k) {
   CUR = k;
   try { localStorage.setItem("flotte_space", k); } catch (e) {}
   buildSpaceBar();
+  if (SPACES[k].builtin && window.setOperateur) await window.setOperateur(SPACES[k].op);
+  if (CUR !== k) return;
   var builtin = !!SPACES[k].builtin;
   document.getElementById("nav-tabs").style.display = builtin ? "" : "none";
   document.getElementById("main").style.display = builtin ? "" : "none";
   var st = document.querySelector("#app-header .stats-bar"); if (st) st.style.display = builtin ? "" : "none";
   var sm = ensureMain(); sm.style.display = builtin ? "none" : "block";
   if (!builtin) { if (!DATA[k] || !DATA[k].loaded) loadSpace(k); renderSpace(); }
+  else if (window.relabelOperateur) window.relabelOperateur();
   window.scrollTo(0, 0);
 }
 
@@ -509,7 +512,7 @@ startApp = function () {
 var _origLogout = logout;
 logout = async function () {
   if (_spCh) { try { SB.removeChannel(_spCh); } catch (e) {} _spCh = null; }
-  DATA = {}; UI = {}; CUR = "mtn_mobile";
+  DATA = {}; UI = {}; CUR = "mtn_mobile"; OPERATEUR = "MTN";
   var sm = document.getElementById("space-main"); if (sm) { sm.style.display = "none"; sm.innerHTML = ""; }
   document.getElementById("nav-tabs").style.display = ""; document.getElementById("main").style.display = "";
   var st = document.querySelector("#app-header .stats-bar"); if (st) st.style.display = "";

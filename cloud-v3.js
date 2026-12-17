@@ -21,6 +21,25 @@
 var SB = window.supabase.createClient(DB_CONFIG.url, DB_CONFIG.key, {
   auth: { persistSession: true, autoRefreshToken: true, storageKey: "flotte_session" },
 });
+
+// ─── Opérateur de la flotte mobile affichée (MTN ou Orange) ─────────
+// Même application, mêmes fonctions ; seules les tables changent :
+// flotte_records → orange_flotte_records, etc. (une base séparée par opérateur)
+var OPERATEUR = "MTN";
+var OP_TABLES = /^flotte_(records|requests|journal|archives)$/;
+function mapT(t) { return OPERATEUR === "Orange" && OP_TABLES.test(t) ? "orange_" + t : t; }
+function OPN() { return OPERATEUR; }
+(function () {
+  var origFrom = SB.from.bind(SB);
+  SB.from = function (t) { return origFrom(mapT(t)); };
+  // Les anciens appels REST directs (fetch) passent aussi par le bon opérateur
+  var origFetch = window.fetch.bind(window);
+  window.fetch = function (input, init) {
+    if (OPERATEUR === "Orange" && typeof input === "string")
+      input = input.replace(/\/rest\/v1\/flotte_(records|requests|journal|archives)(?=[?/]|$)/, "/rest/v1/orange_flotte_$1");
+    return origFetch(input, init);
+  };
+})();
 var SB_TOKEN = null;
 SB.auth.onAuthStateChange(function (_ev, session) { SB_TOKEN = session ? session.access_token : null; });
 
@@ -221,9 +240,9 @@ function scheduleRefresh() {
 function startRealtime() {
   if (_rtChannel) return;
   try {
-    _rtChannel = SB.channel("flotte-live")
-      .on("postgres_changes", { event: "*", schema: "public", table: "flotte_records" }, function () { _rtTables.add("flotte_records"); scheduleRefresh(); })
-      .on("postgres_changes", { event: "*", schema: "public", table: "flotte_requests" }, function () { _rtTables.add("flotte_requests"); scheduleRefresh(); })
+    _rtChannel = SB.channel("flotte-live-" + OPERATEUR)
+      .on("postgres_changes", { event: "*", schema: "public", table: mapT("flotte_records") }, function () { _rtTables.add("flotte_records"); scheduleRefresh(); })
+      .on("postgres_changes", { event: "*", schema: "public", table: mapT("flotte_requests") }, function () { _rtTables.add("flotte_requests"); scheduleRefresh(); })
       .subscribe(function (status) { window.FLOTTE_RT_STATUS = status; });
   } catch (e) { console.warn("realtime", e); }
 }
@@ -600,17 +619,17 @@ syncBaseAvecFacture = async function () {
   newRows.forEach(function (r) {
     if (STATE.records.find(function (x) { return x.msisdn === r.msisdn; })) return;
     STATE.records.push({ _uid: uid(), id: nextId(), msisdn: r.msisdn, nom: r.nom, fonction: "", dotation: r.dotation,
-      societe: "", zone: "", mtrl: "", imsi: "", remarques: "Ajout via facture MTN " + dateF });
-    addJournalEntry({ type: "AJOUT", date: fmtNow(), msisdn: r.msisdn, nom: r.nom, dotation: r.dotation, motif: "Facture MTN " + dateF });
+      societe: "", zone: "", mtrl: "", imsi: "", remarques: "Ajout via facture " + OPN() + " " + dateF });
+    addJournalEntry({ type: "AJOUT", date: fmtNow(), msisdn: r.msisdn, nom: r.nom, dotation: r.dotation, motif: "Facture " + OPN() + " " + dateF });
   });
   c.modNums.forEach(function (r) {
     var rec = STATE.records.find(function (x) { return x.msisdn === r.msisdn; });
     if (rec && r.dotation_facture) {
       rec.dotation = r.dotation_facture;
-      addJournalEntry({ type: "DOTATION", date: fmtNow(), msisdn: r.msisdn, nom: rec.nom, dotation: r.dotation_facture, motif: "Facture MTN " + dateF });
+      addJournalEntry({ type: "DOTATION", date: fmtNow(), msisdn: r.msisdn, nom: rec.nom, dotation: r.dotation_facture, motif: "Facture " + OPN() + " " + dateF });
     }
   });
-  var ok = await archiveNumbers(c.delNums.map(function (r) { return r.msisdn; }), "Absent de la facture MTN " + dateF);
+  var ok = await archiveNumbers(c.delNums.map(function (r) { return r.msisdn; }), "Absent de la facture " + OPN() + " " + dateF);
   if (!ok) return;
   saveAll(); try { updateStats(); renderTable(); buildNav(); } catch (e) {}
   runComparison();
@@ -712,7 +731,7 @@ function renderDelPanel(panel) {
     var list = Array.from(panel.querySelectorAll(".del-chk:checked")).map(function (c) { return c.dataset.msisdn; });
     if (!list.length) { showToast("Sélectionnez au moins un numéro", "warn"); return; }
     if (!confirm("Retirer " + list.length + " numéro(s) de la base ?\nIls seront conservés dans les archives.")) return;
-    var ok = await archiveNumbers(list, "Absent de la facture MTN " + new Date().toLocaleDateString("fr-FR"));
+    var ok = await archiveNumbers(list, "Absent de la facture " + OPN() + " " + new Date().toLocaleDateString("fr-FR"));
     if (!ok) return;
     saveAll(); try { updateStats(); renderTable(); buildNav(); } catch (e) {}
     runComparison();
