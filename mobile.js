@@ -42,10 +42,46 @@
     el.appendChild(document.createTextNode(rest));
   }
 
+  // Sur téléphone, la liste passe en premier : la recherche reste en haut de l'écran,
+  // les autres filtres et boutons se replient derrière « Filtres ».
+  var FILT_OPEN = false;
+  function compactBars() {
+    document.querySelectorAll("#view-db .filters, .sp-toolbar").forEach(function (bar) {
+      var input = bar.querySelector("input[type=text], input[type=search]");
+      if (!input) return;
+      bar.classList.add("m-bar");
+      bar.classList.toggle("m-open", FILT_OPEN);
+      var b = bar.querySelector(".m-filt-btn");
+      if (!b) {
+        b = document.createElement("button");
+        b.type = "button"; b.className = "btn btn-dark m-filt-btn";
+        b.onclick = function () { FILT_OPEN = !FILT_OPEN; compactBars(); };
+        input.insertAdjacentElement("afterend", b);
+      }
+      var sels = bar.querySelectorAll("select"), n = 0;
+      sels.forEach(function (x) { if (x.value && x.value !== "ALL") n++; });
+      var txt = (FILT_OPEN ? "✕ Fermer" : "Filtres") + (n && !FILT_OPEN ? " (" + n + ")" : "");
+      if (b.textContent !== txt) b.textContent = txt;
+      b.classList.toggle("on", n > 0);
+    });
+    // Bouton « + » flottant pour ajouter un numéro (admin, flotte mobile)
+    var admin = typeof STATE !== "undefined" && STATE && STATE.auth && STATE.auth.role === "admin";
+    var db = document.getElementById("view-db"), main = document.getElementById("main");
+    var show = admin && db && db.classList.contains("active") && main && main.style.display !== "none";
+    var fab = document.getElementById("m-fab");
+    if (show && !fab) {
+      fab = document.createElement("button"); fab.id = "m-fab"; fab.type = "button";
+      fab.setAttribute("aria-label", "Ajouter un numéro"); fab.textContent = "+";
+      fab.onclick = function () { showView("add"); window.scrollTo(0, 0); };
+      document.body.appendChild(fab);
+    } else if (!show && fab) fab.remove();
+  }
+  document.addEventListener("change", function (e) { if (e.target.closest && e.target.closest(".m-bar")) compactBars(); });
+
   var pending = false;
   function schedule() {
     if (pending) return; pending = true;
-    requestAnimationFrame(function () { pending = false; labelAll(); who(); });
+    requestAnimationFrame(function () { pending = false; labelAll(); who(); compactBars(); });
   }
   function start() {
     schedule();
