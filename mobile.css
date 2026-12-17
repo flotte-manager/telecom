@@ -167,3 +167,15 @@
   #main-table tbody td:nth-child(4) { margin-bottom:3px; }
   #main { padding-bottom:96px !important; }
 }
+
+/* ════ Téléphone : barre de recherche flottante (nom, numéro, société) ════ */
+@media (max-width:720px) {
+  .m-bar { position:-webkit-sticky; position:sticky; top:0; z-index:60; grid-template-columns:1fr auto !important; transition:box-shadow .15s; }
+  .m-bar.m-stuck { box-shadow:0 6px 14px -8px rgba(16,24,40,.35); border-bottom-color:var(--brd); }
+  /* La société reste toujours accessible, sous la recherche */
+  .m-bar:not(.m-open) > select#filter-soc, .m-bar:not(.m-open) > select#sp-soc { display:block !important; grid-column:1 / -1; min-height:40px; }
+  .m-bar:not(.m-open) > .m-filt-btn { grid-row:1; grid-column:2; }
+  .m-bar:not(.m-open) > input { grid-row:1; grid-column:1; }
+  .m-bar:not(.m-open) > select#filter-soc + select, .m-bar:not(.m-open) > select#sp-soc ~ * { }
+  .m-bar > input::placeholder { color:var(--muted); }
+}

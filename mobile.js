@@ -50,6 +50,9 @@
       var input = bar.querySelector("input[type=text], input[type=search]");
       if (!input) return;
       bar.classList.add("m-bar");
+      if (window.matchMedia("(max-width:720px)").matches && !input.dataset.mph) {
+        input.dataset.mph = 1; input.placeholder = "🔍 Nom, numéro, fonction, zone…";
+      }
       bar.classList.toggle("m-open", FILT_OPEN);
       var b = bar.querySelector(".m-filt-btn");
       if (!b) {
@@ -76,6 +79,13 @@
       document.body.appendChild(fab);
     } else if (!show && fab) fab.remove();
   }
+  // Ombre sous la barre quand elle flotte au-dessus de la liste
+  window.addEventListener("scroll", function () {
+    document.querySelectorAll(".m-bar").forEach(function (bar) {
+      var r = bar.getBoundingClientRect();
+      bar.classList.toggle("m-stuck", r.top <= 0.5 && window.scrollY > 0);
+    });
+  }, { passive: true });
   document.addEventListener("change", function (e) { if (e.target.closest && e.target.closest(".m-bar")) compactBars(); });
 
   var pending = false;
