@@ -1,5 +1,5 @@
 // ═══════════════════════════════════════════════════════════════════
-//  FLOTTE MTN — COUCHE CLOUD v3
+//  FLOTTE MANAGER — COUCHE CLOUD v3
 //  • Connexion par email + mot de passe (Supabase Auth) pour Admin et RH
 //  • Chaque modification Admin est envoyée automatiquement à Supabase
 //  • Les RH ne voient que les numéros de leur société
@@ -311,7 +311,7 @@ async function enterApp(session) {
   var p = await SB.from("flotte_profiles").select("*").eq("user_id", session.user.id).maybeSingle();
   if (p.error || !p.data) {
     await SB.auth.signOut();
-    loginError("Ce compte n'a pas d'accès à Flotte MTN. Contactez l'administrateur.");
+    loginError("Ce compte n'a pas d'accès à Flotte Manager. Contactez l'administrateur.");
     return;
   }
   STATE.auth = { role: p.data.role, name: p.data.name || session.user.email,
@@ -391,7 +391,7 @@ renderUsers = function () {
 };
 
 function showCredentials(name, email, password) {
-  var text = "Bonjour " + name + ",\n\nVoici vos accès à l'application Flotte MTN :\n" +
+  var text = "Bonjour " + name + ",\n\nVoici vos accès à l'application Flotte Manager :\n" +
     "Lien : " + location.origin + location.pathname + "\nEmail : " + email + "\nMot de passe : " + password +
     "\n\nMerci de ne pas partager ces informations.";
   var el = document.getElementById("user-msg");
@@ -464,9 +464,9 @@ importRHUsers = function (input) {
       if (lines.length) {
         var ws = XLSX.utils.aoa_to_sheet([["NOM", "EMAIL", "SOCIETE", "MOT_DE_PASSE"]].concat(lines));
         var out = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(out, ws, "Acces RH");
-        XLSX.writeFile(out, "Acces_RH_FlotteMTN.xlsx");
+        XLSX.writeFile(out, "Acces_RH_FlotteManager.xlsx");
       }
-      showRHImportResult("✓ " + ok + " compte(s) créé(s). Le fichier « Acces_RH_FlotteMTN.xlsx » contient les mots de passe à transmettre." +
+      showRHImportResult("✓ " + ok + " compte(s) créé(s). Le fichier « Acces_RH_FlotteManager.xlsx » contient les mots de passe à transmettre." +
         (errs.length ? "\n⚠️ " + errs.join(" · ") : ""), errs.length && !ok ? "red" : "green");
     } catch (e) { showRHImportResult("Erreur de lecture : " + e.message, "red"); }
     input.value = "";
@@ -477,7 +477,7 @@ exportRHUsers = function () {
   var ws = XLSX.utils.aoa_to_sheet([["NOM", "EMAIL", "SOCIETE", "CREE LE"]].concat(
     STATE.rhUsers.map(function (u) { return [u.name, u.login, u.company, u.createdAt]; })));
   var wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, "Comptes RH");
-  XLSX.writeFile(wb, "Comptes_RH_FlotteMTN.xlsx");
+  XLSX.writeFile(wb, "Comptes_RH_FlotteManager.xlsx");
 };
 
 // ─── Changer son mot de passe ─────────────────────────────────────

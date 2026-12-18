@@ -6,9 +6,9 @@
 <meta name="theme-color" content="#ffffff">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="Flotte MTN">
+<meta name="apple-mobile-web-app-title" content="Flotte Manager">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Gestion Télécom – PORTEO GROUP</title>
+<title>Flotte Manager</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
@@ -361,8 +361,8 @@
   <div class="login-wrap">
   <div class="login-logo">
     <div class="login-icon">📱</div>
-    <div class="login-title">FLOTTE MTN</div>
-    <div class="login-sub">PORTEO GROUP</div>
+    <div class="login-title">FLOTTE MANAGER</div>
+    <div class="login-sub">Gestion de flotte télécom</div>
   </div>
   <div class="login-box">
     <div class="login-body">
@@ -400,7 +400,7 @@
     <div class="header-top">
       <div class="logo-box">
         <div class="logo-icon">📱</div>
-        <div><div class="logo-title">FLOTTE MTN</div><div class="logo-sub">PORTEO GROUP</div></div>
+        <div><div class="logo-title">FLOTTE MANAGER</div><div class="logo-sub">Gestion de flotte télécom</div></div>
       </div>
       <div class="stats-bar">
         <div class="stat-item"><div class="stat-lbl">📊 Total</div><div class="stat-val" id="stat-total" style="color:var(--yellow)">0</div></div>
@@ -758,12 +758,12 @@
           <div id="user-msg" class="alert-box" style="display:none"></div>
           <div class="grid-2">
             <div class="field"><div class="lbl">Nom & Prénoms <span class="lbl-req">*</span></div><input type="text" id="new-user-name" placeholder="Jean Kouassi"></div>
-            <div class="field"><div class="lbl">Email <span class="lbl-req">*</span></div><input type="email" id="new-user-login" placeholder="jean.kouassi@porteo.ci"></div>
+            <div class="field"><div class="lbl">Email <span class="lbl-req">*</span></div><input type="email" id="new-user-login" placeholder="jean.kouassi@exemple.com"></div>
             <div class="field">
               <div class="lbl">Société <span class="lbl-req">*</span></div>
               <select id="new-user-company"><option>ADRESS IMMO</option><option>AXE DECO</option><option>BSTEEL</option><option>BWOOD</option><option>CONSIEGERIE +</option><option>EKACICO</option><option>GRAVEL IVOIRE</option><option>LA SIGNATURE &amp; CO</option><option>MAITRE JARDIN</option><option selected>PORTEO BTP</option><option>PORTEO BTP GABON</option><option>PORTEO GROUP</option><option>PORTEO IMMOBILIER</option><option>PORTEO SA</option><option>TECHNIC-BETON</option><option value="__GPS__">CELLULE CONTRÔLE (SIM GPS uniquement)</option></select>
             </div>
-            <div class="field"><div class="lbl">Mot de passe <span class="lbl-req">*</span></div><input type="text" id="new-user-password" placeholder="Ex: Porteo2025!"></div>
+            <div class="field"><div class="lbl">Mot de passe <span class="lbl-req">*</span></div><input type="text" id="new-user-password" placeholder="Ex: MotDePasse2025!"></div>
           </div>
           <button class="btn btn-green" style="padding:10px 24px;margin-top:4px" onclick="createUser()">✓ Créer le compte</button>
         </div>
@@ -1284,7 +1284,7 @@
 <script>
 
 
-// © 2025 ADON Serge Aristide — PORTEO GROUP — FlotteMTN v2.0
+// © 2025 ADON Serge Aristide — Flotte Manager v2.0
 // Œuvre protégée — Tous droits réservés
 
 
@@ -2181,7 +2181,7 @@ function exportExcel() {
     const _wbout_wb = XLSX.write(wb, {bookType:'xlsx', type:'array'});
     const _blob_wb = new Blob([_wbout_wb], {type:'application/octet-stream'});
     const _a_wb = document.createElement('a'); _a_wb.href = URL.createObjectURL(_blob_wb);
-    _a_wb.download = "Flotte_MTN_PORTEO.xlsx"; document.body.appendChild(_a_wb); _a_wb.click();
+    _a_wb.download = "Flotte_Manager.xlsx"; document.body.appendChild(_a_wb); _a_wb.click();
     setTimeout(()=>{ document.body.removeChild(_a_wb); URL.revokeObjectURL(_a_wb.href); }, 200);
     showToast("Export Excel téléchargé ✓");
   } catch(e) { showToast("Erreur export","warn"); }
@@ -2688,9 +2688,9 @@ function downloadRHTemplate() {
   try {
     const data = [
       ["NOM","EMAIL","SOCIETE","MOT_DE_PASSE"],
-      ["Kouassi Jean","jean.kouassi@porteo.ci","PORTEO BTP","Porteo2025!"],
+      ["Kouassi Jean","jean.kouassi@exemple.com","PORTEO BTP","MotDePasse2025!"],
       ["Diallo Aminata","aminata.diallo@ekacico.ci","EKACICO","Ekacico2025!"],
-      ["Bamba Seydou","s.bamba@porteo.ci","PORTEO SA","PorteoSA25!"],
+      ["Bamba Seydou","s.bamba@exemple.com","PORTEO SA","MotDePasse25!"],
     ];
     const ws = XLSX.utils.aoa_to_sheet(data);
     // Style header
@@ -4088,7 +4088,7 @@ function buildFicheHTML(rec) {
 <meta name="theme-color" content="#ffffff">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="Flotte MTN">
+<meta name="apple-mobile-web-app-title" content="Flotte Manager">
 
 <title>Fiche MTN – ${esc(rec.nom)||rec.msisdn}</title>
 <style>
@@ -4651,7 +4651,7 @@ function exportPendingExcel() {
   const blob  = new Blob([wbout], {type:"application/octet-stream"});
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
-  a.download = `Demandes_RH_PORTEO_${new Date().toLocaleDateString("fr-FR").replace(/\//g,"-")}.xlsx`;
+  a.download = `Demandes_RH_${new Date().toLocaleDateString("fr-FR").replace(/\//g,"-")}.xlsx`;
   document.body.appendChild(a); a.click(); document.body.removeChild(a);
   setTimeout(()=>URL.revokeObjectURL(a.href), 3000);
   showToast("Export Excel téléchargé ✓");
@@ -5273,7 +5273,7 @@ function exportFiltered(filterKey, filterVal) {
     var ws = XLSX.utils.aoa_to_sheet(rows);
     // Style en-tête
     ws['!cols'] = [5,16,28,24,12,18,20,12,20,20].map(function(w){ return {wch:w}; });
-    var title = filterVal ? ("FlotteMTN_" + filterVal.replace(/\s/g,"_")) : "FlotteMTN_Export";
+    var title = filterVal ? ("FlotteManager_" + filterVal.replace(/\s/g,"_")) : "FlotteManager_Export";
     XLSX.utils.book_append_sheet(wb, ws, title.substring(0,31));
     XLSX.writeFile(wb, title + "_" + new Date().toISOString().slice(0,10) + ".xlsx");
     showToast("✅ Export Excel — " + data.length + " numéros");
@@ -5283,7 +5283,7 @@ function exportFiltered(filterKey, filterVal) {
     var blob = new Blob(["﻿"+csv], {type:"text/csv;charset=utf-8"});
     var a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
-    a.download = (filterVal ? "FlotteMTN_"+filterVal : "FlotteMTN_Export") + ".csv";
+    a.download = (filterVal ? "FlotteManager_"+filterVal : "FlotteManager_Export") + ".csv";
     a.click();
     showToast("✅ Export CSV — " + data.length + " numéros");
   }
@@ -5355,7 +5355,7 @@ function exportAudit() {
     var wb = XLSX.utils.book_new();
     var ws = XLSX.utils.aoa_to_sheet(rows);
     XLSX.utils.book_append_sheet(wb, ws, "Audit");
-    XLSX.writeFile(wb, "FlotteMTN_Audit_" + new Date().toISOString().slice(0,10) + ".xlsx");
+    XLSX.writeFile(wb, "FlotteManager_Audit_" + new Date().toISOString().slice(0,10) + ".xlsx");
     showToast("✅ Audit exporté — " + entries.length + " entrées");
   }
 }
@@ -5425,7 +5425,7 @@ function exportHistorique() {
     var wb = XLSX.utils.book_new();
     var ws = XLSX.utils.aoa_to_sheet(rows);
     XLSX.utils.book_append_sheet(wb, ws, "Historique");
-    XLSX.writeFile(wb, "FlotteMTN_Historique_" + new Date().toISOString().slice(0,10) + ".xlsx");
+    XLSX.writeFile(wb, "FlotteManager_Historique_" + new Date().toISOString().slice(0,10) + ".xlsx");
     showToast("✅ Historique exporté — " + resilies.length + " lignes");
   }
 }

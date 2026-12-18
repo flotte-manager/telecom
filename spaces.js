@@ -68,10 +68,10 @@ if (typeof document === "undefined") return;
 
 // ── Thème clair et sobre par défaut ──
 try { if (!localStorage.getItem("flotte_theme")) { localStorage.setItem("flotte_theme", "light"); document.documentElement.classList.add("light"); } } catch (e) {}
-document.title = "Gestion Télécom – PORTEO GROUP";
+document.title = "Flotte Manager";
 function tidyChrome() {
-  document.querySelectorAll(".logo-title").forEach(function (e) { e.textContent = "Gestion Télécom"; });
-  var lt = document.querySelector(".login-title"); if (lt) lt.textContent = "Gestion Télécom";
+  document.querySelectorAll(".logo-title").forEach(function (e) { e.textContent = "Flotte Manager"; });
+  var lt = document.querySelector(".login-title"); if (lt) lt.textContent = "Flotte Manager";
   document.querySelectorAll(".stat-lbl").forEach(function (e) { e.textContent = e.textContent.replace(/^[^A-Za-zÀ-ÿ]+/, ""); });
   var t = document.getElementById("theme-toggle");
   if (t) t.textContent = document.documentElement.classList.contains("light") ? "Mode sombre" : "Mode clair";
