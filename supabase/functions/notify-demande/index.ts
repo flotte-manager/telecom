@@ -1,13 +1,26 @@
 // Notification par e-mail à chaque nouvelle demande (table flotte_requests).
-// Appelée par un « Database Webhook » Supabase sur INSERT de flotte_requests.
-// Envoi via l'API Resend (https://resend.com).
 //
-// Secrets à définir dans Supabase (Edge Functions → Secrets) :
-//   RESEND_API_KEY   clé d'API Resend
-//   NOTIFY_TO        adresse(s) de destination, séparées par des virgules
-//   NOTIFY_FROM      expéditeur, ex. "Flotte Manager <notifications@votre-domaine.com>"
-//   WEBHOOK_SECRET   chaîne secrète, envoyée par le webhook dans l'en-tête x-webhook-secret
-//   APP_URL          (facultatif) lien vers l'appli, ajouté en bas du mail
+// Fonctionnement :
+//  - un trigger SQL (voir supabase/migrations/*_notify_demande.sql) enregistre
+//    l'uid de chaque nouvelle demande dans flotte_notifications, puis appelle
+//    cette fonction avec { uid } via pg_net ;
+//  - la fonction ne fait confiance qu'à la base : elle « réserve » la
+//    notification (une seule fois, et seulement si elle date de moins de
+//    15 minutes), relit la demande, puis envoie l'e-mail via Resend.
+//    Un appel extérieur ne peut donc ni inventer une demande ni renvoyer
+//    un e-mail déjà envoyé.
+//
+// Secret à définir dans Supabase (Edge Functions → Secrets) :
+//   RESEND_API_KEY   clé d'API Resend (obligatoire)
+// Facultatifs :
+//   NOTIFY_TO        destinataire(s), séparés par des virgules
+//   NOTIFY_FROM      expéditeur (sans domaine vérifié : onboarding@resend.dev)
+//   APP_URL          lien vers l'appli, ajouté en bas du mail
+import { createClient } from "npm:@supabase/supabase-js@2.45.4";
+
+const DEFAULT_TO = "serge.adon@porteo-group.com";
+const DEFAULT_FROM = "Flotte Manager <onboarding@resend.dev>";
+const DEFAULT_APP_URL = "https://porteo-telecom.github.io/telecom/";
 
 const ACTIONS: Record<string, string> = {
   AJOUT: "Ajout de ligne",
@@ -22,23 +35,43 @@ function esc(v: unknown): string {
   );
 }
 
-Deno.serve(async (req) => {
-  if (req.method !== "POST") return new Response("Méthode non autorisée", { status: 405 });
+function text(body: string, status = 200) {
+  return new Response(body, { status, headers: { "Content-Type": "text/plain; charset=utf-8" } });
+}
 
-  const secret = Deno.env.get("WEBHOOK_SECRET");
-  if (!secret || req.headers.get("x-webhook-secret") !== secret) {
-    return new Response("Non autorisé", { status: 401 });
+Deno.serve(async (req) => {
+  if (req.method !== "POST") return text("Méthode non autorisée", 405);
+
+  let uid = "";
+  try { uid = String((await req.json()).uid || ""); } catch { /* ignoré */ }
+  if (!uid) return text("uid manquant", 400);
+
+  const key = Deno.env.get("RESEND_API_KEY");
+  if (!key) return text("RESEND_API_KEY non configurée", 503);
+
+  const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, {
+    auth: { persistSession: false },
+  });
+
+  // Réserver la notification : une seule fois, et seulement si elle est récente.
+  const since = new Date(Date.now() - 15 * 60 * 1000).toISOString();
+  const { data: claimed, error: claimErr } = await db
+    .from("flotte_notifications")
+    .update({ sent_at: new Date().toISOString(), error: null })
+    .eq("uid", uid).is("sent_at", null).gte("created_at", since)
+    .select("uid");
+  if (claimErr) return text("Erreur base : " + claimErr.message, 500);
+  if (!claimed || !claimed.length) return text("Rien à notifier", 200);
+
+  const { data: r, error: reqErr } = await db.from("flotte_requests").select("*").eq("uid", uid).maybeSingle();
+  if (reqErr || !r) {
+    await db.from("flotte_notifications").update({ sent_at: null, error: "demande introuvable" }).eq("uid", uid);
+    return text("Demande introuvable", 404);
   }
 
-  let payload: { type?: string; table?: string; record?: Record<string, unknown> };
-  try { payload = await req.json(); } catch { return new Response("Requête invalide", { status: 400 }); }
-  if (payload.type !== "INSERT" || !payload.record) return new Response("Ignoré", { status: 200 });
-
-  const r = payload.record;
   const action = String(r.action || "");
   const libelle = ACTIONS[action] || action || "Demande";
   const isAcces = action === "ACCES";
-
   const lignes: [string, unknown][] = [
     ["Type", libelle],
     ["Date", r.date],
@@ -56,28 +89,28 @@ Deno.serve(async (req) => {
     .map(([k, v]) =>
       `<tr><td style="padding:4px 12px 4px 0;color:#6b7280">${esc(k)}</td><td style="padding:4px 0"><b>${esc(v)}</b></td></tr>`
     ).join("");
-  const appUrl = Deno.env.get("APP_URL");
+  const appUrl = Deno.env.get("APP_URL") || DEFAULT_APP_URL;
   const html = `<div style="font-family:Arial,sans-serif;font-size:14px;color:#111">
 <p>Une nouvelle demande vient d'être enregistrée dans Flotte Manager.</p>
 <table>${rows}</table>
-${appUrl ? `<p><a href="${esc(appUrl)}">Ouvrir Flotte Manager</a></p>` : ""}
+<p><a href="${esc(appUrl)}">Ouvrir Flotte Manager</a></p>
 </div>`;
 
-  const to = (Deno.env.get("NOTIFY_TO") || "").split(",").map((s) => s.trim()).filter(Boolean);
-  const from = Deno.env.get("NOTIFY_FROM");
-  const key = Deno.env.get("RESEND_API_KEY");
-  if (!to.length || !from || !key) return new Response("Configuration e-mail incomplète", { status: 500 });
-
+  const to = (Deno.env.get("NOTIFY_TO") || DEFAULT_TO).split(",").map((s) => s.trim()).filter(Boolean);
+  const from = Deno.env.get("NOTIFY_FROM") || DEFAULT_FROM;
   const subject = `[Flotte Manager] ${libelle}${r.nom ? " — " + r.nom : ""}${r.societe ? " (" + r.societe + ")" : ""}`;
+
   const res = await fetch("https://api.resend.com/emails", {
     method: "POST",
     headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
     body: JSON.stringify({ from, to, subject, html }),
   });
   if (!res.ok) {
-    const txt = await res.text();
-    console.error("Resend:", res.status, txt);
-    return new Response("Échec de l'envoi", { status: 502 });
+    const err = `Resend ${res.status}: ${(await res.text()).slice(0, 500)}`;
+    console.error(err);
+    // Libérer la réservation pour pouvoir renvoyer plus tard.
+    await db.from("flotte_notifications").update({ sent_at: null, error: err }).eq("uid", uid);
+    return text("Échec de l'envoi", 502);
   }
-  return new Response("OK", { status: 200 });
+  return text("OK", 200);
 });
