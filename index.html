@@ -9,6 +9,8 @@
 <meta name="apple-mobile-web-app-title" content="Flotte Manager">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Flotte Manager</title>
+<meta name="description" content="Flotte Manager – application interne de gestion de flotte téléphonique (lignes, dotations, demandes RH).">
+<meta name="robots" content="noindex, nofollow">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
@@ -348,8 +350,6 @@
     .import-modes { flex-direction: column; }
   }
 </style>
-<!-- EmailJS -->
-  <script src='https://cdn.jsdelivr.net/npm/@emailjs/browser@4/dist/email.min.js' defer></script>
 <link rel="stylesheet" href="theme-pro.css?v=2">
 <link rel="stylesheet" href="pc.css?v=4">
 <link rel="stylesheet" href="mobile.css?v=7">
@@ -4385,7 +4385,8 @@ function showEmailModal(body, rows) {
           <textarea id="email-body" rows="14" style="width:100%;padding:9px 12px;border:1.5px solid var(--brd);border-radius:7px;background:var(--input-bg);color:var(--text);font-family:monospace;font-size:12px;resize:vertical"></textarea>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
-          <button class="btn btn-blue" style="flex:1;padding:11px" onclick="openMailClient()">📨 Ouvrir dans la messagerie</button>
+          <button class="btn btn-blue" style="flex:1;padding:11px" onclick="openOutlookCompose()">📨 Envoyer avec Outlook</button>
+          <button class="btn btn-dark" style="flex:1;padding:11px" onclick="openMailClient()">✉️ Autre messagerie</button>
           <button class="btn btn-dark" style="flex:1;padding:11px;color:var(--green);border-color:var(--green)44" onclick="copyEmailBody()">📋 Copier le message</button>
           <button class="btn btn-dark" style="padding:11px 18px" onclick="document.getElementById('email-mtn-modal').classList.remove('open')">Fermer</button>
         </div>
@@ -4401,6 +4402,25 @@ function openMailClient() {
   const subject = encodeURIComponent(document.getElementById("email-subject").value);
   const body_   = encodeURIComponent(document.getElementById("email-body").value);
   window.location.href = `mailto:${to}?subject=${subject}&body=${body_}`;
+}
+
+// Ouvre un nouveau message Outlook (Microsoft 365) déjà rempli : il ne reste qu'à cliquer « Envoyer ».
+function openOutlookCompose() {
+  const to      = document.getElementById("email-to").value.trim();
+  const subject = document.getElementById("email-subject").value;
+  const body_   = document.getElementById("email-body").value;
+  const url = "https://outlook.office.com/mail/deeplink/compose?to=" + encodeURIComponent(to) +
+              "&subject=" + encodeURIComponent(subject) + "&body=" + encodeURIComponent(body_);
+  if (url.length > 7500) {
+    // Message trop long pour un lien : on ouvre Outlook avec destinataire et objet, et on copie le corps.
+    copyEmailBody();
+    window.open("https://outlook.office.com/mail/deeplink/compose?to=" + encodeURIComponent(to) +
+                "&subject=" + encodeURIComponent(subject), "_blank");
+    showToast("Message copié : collez-le dans Outlook (Ctrl+V)");
+    return;
+  }
+  const w = window.open(url, "_blank");
+  if (w) w.opener = null; else window.location.href = url;
 }
 
 function copyEmailBody() {
@@ -5188,23 +5208,7 @@ async function submitDemandeAcces() {
     resEl.style.display = "block"; return;
   }
 
-  // Envoyer un email à l'administrateur via EmailJS
-  try {
-    emailjs.send("service_flottemtn", "template_acces_rh", {
-      to_email:    "serge.adon@porteo-group.com",
-      from_name:   nom,
-      from_email:  email,
-      societe:     societe,
-      fonction:    fonction,
-      message:     message || "Aucun message",
-      date:        new Date().toLocaleString("fr-FR"),
-      reply_to:    email
-    }).then(function() {
-      console.log("Email envoyé ✅");
-    }).catch(function(err) {
-      console.warn("EmailJS:", err);
-    });
-  } catch(e) { console.warn("EmailJS non configuré"); }
+  // L'administrateur est prévenu par e-mail via la notification Supabase (fonction notify-demande).
 
   // Créer une demande spéciale de type ACCES dans flotte_requests
   var req = {
@@ -5360,10 +5364,6 @@ function exportAudit() {
   }
 }
 
-// Initialiser EmailJS au démarrage
-try {
-  emailjs.init({ publicKey: "VOTRE_PUBLIC_KEY_EMAILJS" });
-} catch(e) {}
 
 
 // ═══════════════════════════════════════════════════════════
