@@ -54,15 +54,15 @@
     };
     box.innerHTML = '<div class="modal" role="dialog" aria-modal="true" aria-label="Aperçu du mail">' +
       '<div class="mail-top"><div class="modal-title">' + (editing ? "Modifier le mail" : "Voici le mail qui va partir") + '</div><button class="btn btn-dark btn-sm" id="mail-x">Fermer</button></div>' +
-      '<div class="mail-in">' + row("À", "mail-to", M.to) + (editing || M.cc ? row("Copie", "mail-cc", M.cc) : "") + row("Objet", "mail-subject", M.subject) +
+      '<div class="mail-in">' + row("À", "mail-to", M.to) + (editing || M.cc ? row("Copie", "mail-cc", M.cc) : "") + row("Objet", "mail-subject", M.subject) + (M.pj ? '<div class="mail-row"><span>Joint</span><b>' + h(M.pj.nom) + "</b></div>" : "") +
       (editing ? '<textarea id="mail-body">' + h(M.body) + "</textarea>" : '<div class="mail-txt">' + h(M.body) + "</div>") +
       (long ? '<div class="mail-warn">Ce message est long : il sera copié, et il faudra le coller dans Outlook (Ctrl+V).</div>' : "") + "</div>" +
-      '<div class="mail-foot"><button class="btn btn-blue mail-go" id="mail-go">Ouvrir dans Outlook</button>' +
+      '<div class="mail-foot">' + (M.pj ? '<button class="btn btn-blue mail-go" id="mail-pj">Ouvrir dans Outlook, courrier joint</button><button class="btn btn-dark" id="mail-go">Outlook sur Internet</button>' : '<button class="btn btn-blue mail-go" id="mail-go">Ouvrir dans Outlook</button>') +
       '<button class="btn btn-dark" id="mail-edit">' + (editing ? "Voir l'aperçu" : "Modifier") + '</button><button class="btn btn-dark" id="mail-copy">Copier</button></div></div>';
     $("mail-x").onclick = close;
     $("mail-edit").onclick = function () { readFields(); editing = !editing; render(); };
     $("mail-copy").onclick = function () { readFields(); copy(M.body, "Message copié"); };
-    $("mail-go").onclick = go;
+    $("mail-go").onclick = go; if (M.pj) $("mail-pj").onclick = goPj;
   }
 
   function copy(txt, msg) {
@@ -74,9 +74,27 @@
     if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(txt).then(function () { showToast(msg); }, old); else old();
   }
 
+  // Message prêt avec la pièce jointe : un fichier .eml, qui s'ouvre dans Outlook en brouillon
+  function eml() {
+    var b64 = function (t) { var o = new TextEncoder().encode(t), r = ""; o.forEach(function (c) { r += String.fromCharCode(c); }); return btoa(r); };
+    var plis = function (t) { return t.replace(/.{1,76}/g, "$&\r\n"); }, adr = function (t) { return addr(t).split(";").join(", "); };
+    var mot = function (t) { return Array.from(t).reduce(function (l, c) { if (l[l.length - 1].length >= 30) l.push(""); l[l.length - 1] += c; return l; }, [""]).map(function (x) { return "=?UTF-8?B?" + b64(x) + "?="; }).join("\r\n "); };
+    var bd = "=_flotte_" + Date.now().toString(36), nom = M.pj.nom.replace(/["\r\n]/g, "");
+    return "To: " + adr(M.to) + "\r\n" + (addr(M.cc) ? "Cc: " + adr(M.cc) + "\r\n" : "") + "Subject: " + mot(M.subject) + "\r\nX-Unsent: 1\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=\"" + bd + "\"\r\n\r\n--" + bd +
+      "\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: base64\r\n\r\n" + plis(b64(M.body.replace(/\r?\n/g, "\r\n"))) + "\r\n--" + bd +
+      "\r\nContent-Type: application/pdf; name=\"" + nom + "\"\r\nContent-Transfer-Encoding: base64\r\nContent-Disposition: attachment; filename=\"" + nom + "\"\r\n\r\n" + plis(M.pj.b64) + "\r\n--" + bd + "--\r\n";
+  }
+  function goPj() {
+    readFields();
+    if (!addr(M.to)) { showToast("Ajoutez un destinataire", "warn"); editing = true; render(); return; }
+    var a = document.createElement("a"), u = URL.createObjectURL(new Blob([eml()], { type: "message/rfc822" }));
+    a.href = u; a.download = M.pj.nom.replace(/\.pdf$/i, "") + ".eml"; document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(u); }, 60000);
+    if (M.parti) M.parti(); close(); showToast("Ouvrez le fichier téléchargé : Outlook s'ouvre, il reste à cliquer sur Envoyer");
+  }
   function go() {
     readFields();
     if (!addr(M.to)) { showToast("Ajoutez un destinataire", "warn"); editing = true; render(); return; }
+    if (M.web && M.web() === false) return;
     var long = link(true).length > LINK_MAX;
     if (long) copy(M.body, "Message copié : collez-le dans Outlook (Ctrl+V)");
     var url = link(!long), w = window.open(url, "_blank");
@@ -89,7 +107,7 @@
   window.apercuMail = function (m) {
     css();
     var o = m.op || op();
-    M = { op: o, to: mem("flotte_mail_to_" + o) || m.to || DEF[o] || "", cc: mem("flotte_mail_cc_" + o) || m.cc || "", subject: m.subject || "", body: m.body || "" };
+    M = { op: o, to: mem("flotte_mail_to_" + o) || m.to || DEF[o] || "", cc: mem("flotte_mail_cc_" + o) || m.cc || "", subject: m.subject || "", body: m.body || "", pj: m.pj, web: m.web, parti: m.parti };
     editing = false;
     var b = $("mail-modal");
     if (!b) {

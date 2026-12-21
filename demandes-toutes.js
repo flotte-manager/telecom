@@ -68,11 +68,15 @@
     m.innerHTML = '<button class="btn btn-yellow" style="font-size:13px" data-remp="1">Remplacer une puce</button>' + OPS.map(function (op) {
       var c = aj.filter(function (x) { return x.op === op; }).length;
       return c ? '<button class="btn btn-dark" style="font-size:12px" data-mail="' + op + '">Mail ' + op + " (" + c + ")</button>" : "";
-    }).join("") + (aj.some(function (x) { return x.op === "Orange"; }) ? '<button class="btn btn-dark" style="font-size:12px" data-lettre="1">Courrier Orange</button>' : "");
+    }).join("") + ["integration", "reintegration", "prepaye"].map(function (t) {
+      var c = lettres(t).length; return c ? '<button class="btn btn-dark" style="font-size:12px" data-lettre="' + t + '">Courrier Orange : ' + Courriers.nom(t).toLowerCase() + " (" + c + ")</button>" : "";
+    }).join("");
     m.querySelectorAll("[data-mail]").forEach(function (b) { b.onclick = function () { mail(aj.filter(function (x) { return x.op === b.dataset.mail; })); }; });
     m.querySelector("[data-remp]").onclick = function () { Puces.remplacer(); };
-    var lt = m.querySelector("[data-lettre]"); if (lt) lt.onclick = function () { FlotteSpaces.switchSpace("courriers"); };
+    m.querySelectorAll("[data-lettre]").forEach(function (b) { b.onclick = function () { Courriers.ouvrir(b.dataset.lettre, lettres(b.dataset.lettre)); }; });
   }
+  function lettres(t) { return shown().filter(function (x) { return x.op === "Orange" && Courriers.type(x.r) === t; }).map(function (x) { return x.r; }); }
+  function lettre(k) { var x = get(k); if (x) Courriers.ouvrir(Courriers.type(x.r), [x.r]); }
 
   var CLR = { AJOUT: "var(--green)", RETRAIT: "var(--red)", DOTATION: "var(--yellow)", REMPLACEMENT: "var(--blue)" }, LBL = { AJOUT: "Ajout", RETRAIT: "Retrait", DOTATION: "Dotation", REMPLACEMENT: "Remplacement" };
   function dot(r) { var d = parseInt(r.dotation, 10); return isNaN(d) ? "" : d.toLocaleString("fr-FR") + " FCFA"; }
@@ -89,14 +93,14 @@
       return '<div class="req-card ' + x.op + '" data-k="' + esc(x.k) + '"><div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:8px;margin-bottom:8px">' +
         '<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">' + badge(x.op) + '<span class="badge" style="color:' + c + ";border:1px solid " + c + '">' + esc(LBL[r.action] || r.action) + "</span>" +
         '<span style="font-size:12px;color:var(--muted)">' + esc(r.date) + " · " + esc(r.rh_name) + (r.rh_company ? " (" + esc(r.rh_company) + ")" : "") + "</span></div>" +
-        '<div class="dt-act">' + (peutDot(r) ? '<button class="btn btn-dark btn-sm" data-a="dot">Dotation</button>' : "") +
+        '<div class="dt-act">' + (x.op === "Orange" && Courriers.type(r) ? '<button class="btn btn-yellow btn-sm" data-a="lettre">Faire le courrier</button>' : "") + (peutDot(r) ? '<button class="btn btn-dark btn-sm" data-a="dot">Dotation</button>' : "") +
         (r.action === "REMPLACEMENT" ? Puces.boutons(x) : '<button class="btn btn-green btn-sm" data-a="ok">' + (att ? "Forcer l'approbation" : "Approuver") + "</button>") + '<button class="btn btn-red btn-sm" data-a="non">' + (r.action === "REMPLACEMENT" ? "Annuler" : "Rejeter") + '</button></div></div>' +
         '<div class="req-fields">' + fields.map(function (f) { return '<div class="req-field"><div class="req-field-lbl">' + f[0] + '</div><div class="req-field-val">' + esc(f[1]) + "</div></div>"; }).join("") + "</div>" +
         (r.motif ? '<div class="dt-note">' + esc(r.motif) + "</div>" : "") +
         (att ? '<div class="dt-note">En attente de la facture ' + x.op + " : validée automatiquement à l'import de la facture.</div>" : "") + "</div>";
     }).join("") || '<div class="empty"><div class="empty-icon">✅</div>Aucune demande en attente' + (FILTRE === "Tous" ? "" : " chez " + FILTRE) + "</div>";
     $("pending-list").querySelectorAll("[data-a]").forEach(function (b) {
-      b.onclick = function () { var k = b.closest(".req-card").dataset.k; ({ ok: approuver, non: rejeter, dot: dotation })[b.dataset.a](k); };
+      b.onclick = function () { var k = b.closest(".req-card").dataset.k; ({ ok: approuver, non: rejeter, dot: dotation, lettre: lettre })[b.dataset.a](k); };
     });
     $("pending-list").querySelectorAll("[data-pu]").forEach(function (b) { b.onclick = function () { Puces.clic(b.dataset.pu, get(b.closest(".req-card").dataset.k)); }; });
     if (PENDING_VIEW_MODE === "table") renderPendingTable();
@@ -144,11 +148,13 @@
     ok(await table(op, "journal").insert({ uid: String(uid()), date: fmtNow(), type: r.action, msisdn: r.msisdn || "", nom: r.nom || "", fonction: r.fonction || "", dotation: String(r.dotation || ""), societe: r.societe || "", zone: r.zone || "", motif: (r.motif || "") + " (approuvé admin)", admin: STATE.auth.name }));
     ok(await table(op, "requests").delete().eq("uid", rowUid(r)));
   }
-  async function approuver(k) {
+  async function approuver(k, lot) {
     var x = get(k); if (!x) return;
     if (x.r.action === "REMPLACEMENT") return Puces.valider(x);
-    if (x.op === OPERATEUR) return _do(x.r);
-    return chezAutre(x, function () { return appliquer(x); }, "Demande " + x.op + " approuvée");
+    var fait = x.op === OPERATEUR ? await _do(x.r) : await chezAutre(x, function () { return appliquer(x); }, "Demande " + x.op + " approuvée");
+    // Orange : la demande approuvée ouvre tout de suite son courrier
+    if (!lot && fait !== false && x.op === "Orange" && Courriers.type(x.r)) Courriers.ouvrir(Courriers.type(x.r), [x.r]);
+    return fait;
   }
   var _rej = rejectRequest;
   async function rejeter(k) {
@@ -172,7 +178,7 @@
   function coches() { return Array.from(document.querySelectorAll(".pending-chk:checked")).map(function (c) { return get(c.dataset.k); }).filter(Boolean); }
   approveSelectedPending = async function () {
     var l = coches(), n = 0; if (!l.length) { showToast("Sélectionnez au moins une demande", "warn"); return; }
-    for (var i = 0; i < l.length; i++) if ((await approuver(l[i].k)) !== false) n++;
+    for (var i = 0; i < l.length; i++) if ((await approuver(l[i].k, true)) !== false) n++;
     showToast(n + " demande(s) approuvée(s)" + (n < l.length ? " sur " + l.length : ""), n < l.length ? "warn" : "ok");
   };
   exportSelectedPendingEmail = function () { mail(coches().filter(function (x) { return x.r.action === "AJOUT"; })); };
