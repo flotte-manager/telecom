@@ -3,7 +3,9 @@
 //  On dépose les factures PDF du mois (MTN, Orange, Canal…) ;
 //  l'appli lit le n° de compte et le montant TTC de chaque facture,
 //  remplit les fiches et les imprime (ou « Enregistrer en PDF »).
-//  Réservé à l'administrateur. Données gardées sur ce poste.
+//  Une fois signées par le DSI, on y rattache le scan (PDF ou photo).
+//  Réservé à l'administrateur. Montants et scans gardés en ligne
+//  (flotte_config + espace privé « points »), copie locale sur ce poste.
 // ════════════════════════════════════════════════════════════════
 (function () {
   var MOIS = ["JANVIER", "FÉVRIER", "MARS", "AVRIL", "MAI", "JUIN", "JUILLET", "AOÛT", "SEPTEMBRE", "OCTOBRE", "NOVEMBRE", "DÉCEMBRE"];
@@ -93,11 +95,105 @@
   function get(k, d) { try { var v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } }
   function put(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
   var CFG = get("points_cfg_v1", null) || defaults();
-  function saveCfg() { put("points_cfg_v1", CFG); }
+  function saveCfg() { put("points_cfg_v1", CFG); put("points_cfg_t", Date.now()); pousser("points_cfg_v1", { t: get("points_cfg_t", 0), d: CFG }); }
   function curMonth() { var d = new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0"); }
   var MONTH = get("points_month", null) || curMonth();
   function monthData() { return get("points_m_" + MONTH, { factures: {}, manuel: {} }); }
-  function saveMonth(d) { put("points_m_" + MONTH, d); }
+  function saveMonth(d, m) { m = m || MONTH; d.t = Date.now(); put("points_m_" + m, d); pousser("points_m_" + m, d); }
+
+  // ── En ligne : les mêmes points sur le téléphone et l'ordinateur ──
+  var file = Promise.resolve(), LIGNE = "", UP = "";
+  function file_ok() { return file; }   // vrai quand le dernier enregistrement en ligne a réussi
+  function conf() { return SB.from("flotte_config"); }
+  function etat(s) { LIGNE = s; var e = document.getElementById("pt-ligne"); if (e) { e.textContent = s; e.style.color = /^Non/.test(s) ? "var(--red)" : ""; } }
+  function pousser(cle, val) {
+    var txt = JSON.stringify(val);
+    file = file.then(async function () {
+      var r = await conf().upsert({ key: cle, value: txt }, { onConflict: "key" });
+      if (r.error) throw new Error(r.error.message);
+      etat("Enregistré en ligne");
+      return true;
+    }).catch(function (e) { console.warn("points", e); etat("Non enregistré en ligne : vérifie la connexion"); return false; });
+    return file;
+  }
+  async function synchro() {
+    try {
+      await file;
+      var r = await conf().select("*").like("key", "points_%"); if (r.error) throw new Error(r.error.message);
+      var L = {}, change = false; (r.data || []).forEach(function (x) { try { L[x.key] = JSON.parse(x.value); } catch (e) {} });
+      // Fiches (lignes, comptes) : la version la plus récente gagne
+      var ct = get("points_cfg_t", 0), rc = L.points_cfg_v1, loc = get("points_cfg_v1", null);
+      if (rc && (rc.t || 0) > ct) { CFG = rc.d; put("points_cfg_v1", CFG); put("points_cfg_t", rc.t); change = true; }
+      else if (loc && (!rc || ct > (rc.t || 0))) pousser("points_cfg_v1", { t: ct, d: loc });
+      // Mois
+      var cles = {}; Object.keys(L).forEach(function (k) { if (/^points_m_/.test(k)) cles[k] = 1; });
+      for (var i = 0; i < localStorage.length; i++) if (/^points_m_/.test(localStorage.key(i))) cles[localStorage.key(i)] = 1;
+      Object.keys(cles).forEach(function (k) {
+        var a = get(k, null), b = L[k];
+        if (a && b && !a.t) { // ancien import fait sur ce poste avant l'enregistrement en ligne : on complète
+          var m = { factures: Object.assign({}, a.factures, b.factures), manuel: Object.assign({}, a.manuel, b.manuel), signes: b.signes || {}, t: Date.now() };
+          put(k, m); pousser(k, m); change = true;
+        } else if (b && (!a || (b.t || 0) > (a.t || 0))) { put(k, b); change = true; }
+        else if (a && (!b || (a.t || 0) > (b.t || 0))) { if (!a.t) { a.t = Date.now(); put(k, a); } pousser(k, a); }
+      });
+      await file; if (!/^Non/.test(LIGNE)) etat("Enregistré en ligne");
+      var el = document.activeElement;
+      if (change && ROOT && !UP && !(el && ROOT.contains(el) && (el.isContentEditable || el.className === "pt-in"))) render();
+    } catch (e) { console.warn("points", e); etat("Non synchronisé : vérifie la connexion"); }
+  }
+
+  // ── Fiches signées : scan PDF ou photo ──
+  function espace() { return SB.storage.from("points"); }
+  function signesDe(md, id) { return (md.signes && md.signes[id]) || []; }
+  // Photo de téléphone : réduite (lisible, mais légère à envoyer)
+  async function alleger(f) {
+    if (!/^image\//.test(f.type)) return f;
+    try {
+      var b = await createImageBitmap(f, { imageOrientation: "from-image" }), k = Math.min(1, 2400 / Math.max(b.width, b.height));
+      if (k === 1 && f.size < 1500000) return f;
+      var c = document.createElement("canvas"); c.width = Math.round(b.width * k); c.height = Math.round(b.height * k);
+      c.getContext("2d").drawImage(b, 0, 0, c.width, c.height);
+      return await new Promise(function (ok) { c.toBlob(function (x) { ok(x || f); }, "image/jpeg", .85); });
+    } catch (e) { return f; }
+  }
+  var EXT = { "application/pdf": "pdf", "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/heic": "heic", "image/heif": "heif" };
+  async function ajouterSigne(files, ids) {
+    if (UP || !files.length || !ids.length) return;
+    var mois = MONTH, faits = [], rates = [];
+    for (var i = 0; i < files.length; i++) {
+      var f = files[i]; UP = "Envoi du scan " + (i + 1) + " sur " + files.length + "…"; render();
+      try {
+        var type = f.type || (/\.pdf$/i.test(f.name) ? "application/pdf" : "");
+        if (!EXT[type]) throw new Error("choisis un PDF ou une photo");
+        var b = await alleger(f), t = b.type || type;
+        if (b.size > 20 * 1048576) throw new Error("fichier trop lourd, 20 Mo au maximum");
+        var p = mois + "/" + Date.now() + "_" + Math.random().toString(36).slice(2, 7) + "." + (EXT[t] || EXT[type]);
+        var r = await espace().upload(p, b, { contentType: t }); if (r.error) throw new Error(r.error.message);
+        faits.push({ p: p, nom: f.name || "photo", d: new Date().toLocaleDateString("fr-FR") });
+      } catch (e) { rates.push((f.name || "photo") + " : " + (e.message || e)); }
+    }
+    UP = "";
+    if (faits.length) {
+      var md = get("points_m_" + mois, null) || { factures: {}, manuel: {} }; md.signes = md.signes || {};
+      ids.forEach(function (id) { md.signes[id] = (md.signes[id] || []).concat(faits); });
+      saveMonth(md, mois); var ok = await file;
+      showToast(ok ? (ids.length > 1 ? ids.length + " fiches marquées signées" : "Fiche signée enregistrée") : "Scan envoyé, mais le suivi n'est pas enregistré en ligne", ok ? "ok" : "warn");
+    }
+    if (rates.length) alert("Non ajouté :\n" + rates.join("\n"));
+    render();
+  }
+  async function voirSigne(p) {
+    var w = window.open("", "_blank"), r = await espace().createSignedUrl(p, 600);
+    if (r.error || !r.data) { if (w) w.close(); showToast("Ouverture impossible : " + (r.error ? r.error.message : ""), "warn"); return; }
+    if (w) { try { w.opener = null; } catch (e) {} w.location.href = r.data.signedUrl; } else window.location.href = r.data.signedUrl;
+  }
+  async function retirerSigne(id, p) {
+    if (!confirm("Supprimer ce scan de la fiche signée ?")) return;
+    var md = monthData(); md.signes[id] = signesDe(md, id).filter(function (s) { return s.p !== p; });
+    var sert = Object.keys(md.signes).some(function (k) { return md.signes[k].some(function (s) { return s.p === p; }); });
+    saveMonth(md); render();
+    if (await file && !sert) { var r = await espace().remove([p]); if (r.error) console.warn("points scan", r.error); }
+  }
   var IMPORT = []; // résultats du dernier dépôt
   var NON = {};    // fiches décochées (id → vrai) : elles ne s'impriment pas
   var NOMS = { mtn: "MTN mobile et Internet", orange_mobile: "Orange mobile et GPS", orange_internet: "Orange Internet", gva: "GVA Canal Box" };
@@ -133,7 +229,7 @@
     return t;
   }
   async function importFiles(files) {
-    var md = monthData(), known = {};
+    var mois = MONTH, known = {};
     CFG.forEach(function (f) { f.rows.forEach(function (r) { if (r.compte) known[normC(r.compte)] = f; }); });
     IMPORT = [];
     for (var i = 0; i < files.length; i++) {
@@ -145,11 +241,18 @@
         Object.assign(res, r); res.encours = false;
         if (!r.compte || r.ttc == null) res.err = "Compte ou montant introuvable : saisis le montant à la main sur la fiche";
         else {
-          md.factures[normC(r.compte)] = { ttc: r.ttc, periode: r.periode, nom: file.name, operateur: r.operateur, lignes: r.lignes };
+          // Le PDF est gardé en ligne avec le montant ; une nouvelle version remplace l'ancienne
+          var cle = normC(r.compte), chemin = mois + "/factures/" + cle.replace(/[^A-Z0-9.]/g, "") + "_" + Date.now() + ".pdf", up;
+          try { up = await espace().upload(chemin, file, { contentType: "application/pdf" }); } catch (e) { up = { error: e }; }
+          if (up.error) { chemin = ""; res.note = "montant gardé, PDF non enregistré en ligne"; console.warn("points facture", up.error); }
+          var md = get("points_m_" + mois, null) || { factures: {}, manuel: {} }, avant = md.factures[cle];
+          md.factures[cle] = { ttc: r.ttc, periode: r.periode, nom: file.name, operateur: r.operateur, lignes: r.lignes, p: chemin || (avant && avant.p) || "" };
+          saveMonth(md, mois);
+          if (chemin && avant && avant.p && await file_ok()) espace().remove([avant.p]);
           res.fiche = known[normC(r.compte)] ? known[normC(r.compte)].id : "";
         }
       } catch (e) { res.encours = false; res.err = "Lecture impossible (" + (e.message || e) + ")"; }
-      saveMonth(md); render();
+      render();
     }
   }
 
@@ -171,7 +274,7 @@
         ["site", "type", "tel", "compte"].map(function (k) { return "<td" + ce + ' data-edit="row" data-f="' + f.id + '" data-i="' + i + '" data-k="' + k + '" data-raw="' + esc(r[k]) + '">' + esc(fill(r[k])) + "</td>"; }).join("") +
         '<td class="num">' + (editable
           ? '<input class="pt-in" data-f="' + f.id + '" data-i="' + i + '" value="' + esc(a.src === "manuel" ? a.v : "") + '" placeholder="' + esc(a.src === "facture" ? fmt(a.v) : "à saisir") + '">' +
-            (a.src === "facture" ? '<span class="pt-tag ok" title="' + esc(a.f.nom + (a.f.periode ? " · " + a.f.periode : "")) + '">facture</span>' : a.src === "manuel" ? '<span class="pt-tag">saisi</span>' : '<span class="pt-tag warn">manquant</span>')
+            (a.src === "facture" ? '<span class="pt-tag ok" title="' + esc(a.f.nom + (a.f.periode ? " · " + a.f.periode : "")) + '">facture</span>' + (a.f.p ? ' <button class="btn btn-dark btn-sm" data-voir="' + esc(a.f.p) + '">Voir</button>' : "") : a.src === "manuel" ? '<span class="pt-tag">saisi</span>' : '<span class="pt-tag warn">manquant</span>')
           : esc(fmt(a.v))) + "</td>" +
         (editable ? '<td class="pt-x"><button data-del="row" data-f="' + f.id + '" data-i="' + i + '" title="Supprimer">×</button></td>' : "") + "</tr>";
     });
@@ -187,14 +290,14 @@
     var h = '<div class="sp-head"><div><div class="sp-title">Points mensuels</div><div class="sp-sub">Dépose les factures PDF du mois : les fiches se remplissent, il ne reste qu\'à imprimer et faire signer.</div></div>' +
       '<div class="sp-kpis"><div class="sp-kpi"><b>' + nbF + '</b><span>Factures lues</span></div><div class="sp-kpi"><b>' + fmt(CFG.reduce(function (s, f) { return s + totalOf(f, md); }, 0)) + '</b><span>FCFA TTC · total</span></div></div></div>' +
       '<div class="pt-bar"><label>Mois du point <input type="month" id="pt-month" value="' + MONTH + '"></label>' +
-      '<span class="pt-hint">Fiches de ' + L.MOIS.toLowerCase() + " " + L.AN + " (factures de " + L.MOIS_FACT.toLowerCase() + ")</span>" +
+      '<span class="pt-hint">Fiches de ' + L.MOIS.toLowerCase() + " " + L.AN + " (factures de " + L.MOIS_FACT.toLowerCase() + ")</span>" + '<span class="pt-hint" id="pt-ligne">' + esc(LIGNE) + "</span>" +
       "</div>" +
       '<label class="pt-drop" id="pt-drop"><input type="file" id="pt-files" accept="application/pdf,.pdf" multiple hidden>' +
       "<b>Déposer les factures PDF ici</b><span>ou cliquer pour les choisir · MTN, Orange, Canal… plusieurs à la fois</span></label>";
     if (IMPORT.length) {
       h += '<div class="pt-imp">' + IMPORT.map(function (r) {
         var st = r.encours ? '<span class="pt-tag">lecture…</span>' : r.err ? '<span class="pt-tag warn">' + esc(r.err) + "</span>"
-          : r.fiche ? '<span class="pt-tag ok">placée sur la fiche</span>'
+          : r.fiche ? '<span class="pt-tag ok">placée sur la fiche</span>' + (r.note ? '<span class="pt-tag warn">' + r.note + "</span>" : "")
           : '<span class="pt-tag warn">compte inconnu</span> <select data-add="' + esc(r.compte) + '"><option value="">Ajouter à la fiche…</option>' + CFG.map(function (f) { return '<option value="' + f.id + '">' + esc(fill(f.titre)) + "</option>"; }).join("") + "</select>";
         return "<div><span class=\"pt-f\">" + esc(r.nom) + "</span><span>" + esc(r.operateur || "") + (r.compte ? " · compte " + esc(r.compte) : "") + (r.periode ? " · " + esc(r.periode) : "") + "</span><b>" + (r.ttc != null ? fmt(r.ttc) + " F" : "") + "</b>" + st + "</div>";
       }).join("") + "</div>";
@@ -203,19 +306,23 @@
     var ch = choisies().length;
     h += '<div class="pt-choix"><style>.pt-choix{border:1px solid var(--brd);border-radius:12px;background:var(--card-bg);padding:16px;margin:14px 0}.pt-choix h3{margin:0 0 12px;font-size:16px;color:var(--text)}' +
       '.pt-ch{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:14px}.pt-ch label{display:flex;gap:11px;align-items:flex-start;padding:13px;border:1px solid var(--brd);border-radius:10px;cursor:pointer;color:var(--text);background:var(--s1)}.pt-ch label.on{border-color:var(--blue);box-shadow:inset 0 0 0 1px var(--blue)}' +
-      '.pt-ch input{width:22px!important;height:22px!important;min-height:0!important;margin:0;flex:none;accent-color:var(--blue)}.pt-ch b{display:block;font-size:14px}.pt-ch small{display:block;font-size:13px;color:var(--muted);margin-top:3px}.pt-ch small.w{color:var(--orange)}' +
+      '.pt-ch input{width:22px!important;height:22px!important;min-height:0!important;margin:0;flex:none;accent-color:var(--blue)}.pt-ch b{display:block;font-size:14px}.pt-ch small{display:block;font-size:13px;color:var(--muted);margin-top:3px}.pt-ch small.w{color:var(--orange)}.pt-ch small.s{color:var(--green);font-weight:700}.pt-sg{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px;padding-top:12px;border-top:1px solid var(--brd);color:var(--text);font-size:14px}.pt-sg>b{margin-right:auto}.pt-sc{display:inline-flex;border:1px solid var(--green);border-radius:9px;overflow:hidden}.pt-sc button{border:0;background:none;color:var(--text);font:600 13px var(--font);padding:10px 12px;cursor:pointer}.pt-sc button+button{border-left:1px solid var(--brd);color:var(--red)}.pt-up{cursor:pointer;display:inline-flex;align-items:center}.pt-up:focus-within{outline:2px solid var(--blue);outline-offset:2px}.pt-up input{position:absolute;opacity:0;width:1px!important;height:1px!important;min-height:0!important;pointer-events:none}' +
       '.pt-go{display:flex;gap:8px;flex-wrap:wrap}.pt-go .btn-yellow{padding:13px 22px;font-size:15px}.pt-go .btn[disabled]{opacity:.5;cursor:default}@media(max-width:1000px){.pt-ch{grid-template-columns:1fr 1fr}}@media(max-width:600px){.pt-ch{grid-template-columns:1fr}.pt-go .btn-yellow{flex:1 1 100%}.pt-go .btn-dark{flex:1}}</style>' +
-      '<h3>Fiches à imprimer</h3><div class="pt-ch">' + CFG.map(function (f) {
+      '<h3>Fiches du mois</h3><div class="pt-ch">' + CFG.map(function (f) {
         var m = f.rows.filter(function (r, i) { return amountOf(f, i, md).v == null; }).length;
         return '<label class="' + (NON[f.id] ? "" : "on") + '"><input type="checkbox" data-choix="' + f.id + '"' + (NON[f.id] ? "" : " checked") + "><span><b>" + esc(NOMS[f.id] || fill(f.titre)) + "</b><small>" + fmt(totalOf(f, md)) + " FCFA</small>" +
-          (m ? '<small class="w">' + m + (m > 1 ? " montants manquants" : " montant manquant") + "</small>" : "") + "</span></label>";
+          (m ? '<small class="w">' + m + (m > 1 ? " montants manquants" : " montant manquant") + "</small>" : "") + (signesDe(md, f.id).length ? '<small class="s">Signée le ' + esc(signesDe(md, f.id)[signesDe(md, f.id).length - 1].d) + "</small>" : "") + "</span></label>";
       }).join("") + '</div><div class="pt-go"><button class="btn btn-yellow" id="pt-print-all"' + (ch ? "" : " disabled") + ">" +
-      (!ch ? "Coche au moins une fiche" : ch === 1 ? "Imprimer la fiche choisie" : "Imprimer les " + ch + " fiches") + '</button><button class="btn btn-dark" id="pt-tout">' + (ch === CFG.length ? "Tout décocher" : "Tout cocher") + "</button></div></div>";
+      (!ch ? "Coche au moins une fiche" : ch === 1 ? "Imprimer la fiche choisie" : "Imprimer les " + ch + " fiches") + '</button><button class="btn btn-dark" id="pt-tout">' + (ch === CFG.length ? "Tout décocher" : "Tout cocher") + "</button>" +
+      (UP ? '<span class="btn btn-dark">' + UP + "</span>" : ch ? '<label class="btn btn-dark pt-up">Ajouter le scan signé (' + (ch === 1 ? "1 fiche" : ch + " fiches") + ')<input type="file" accept="application/pdf,image/*" multiple data-scan="*"></label>' : "") + "</div></div>";
     h += CFG.map(function (f) {
       return '<div class="pt-card" data-card="' + f.id + '">' + ficheHTML(f, md, true) +
         '<div class="pt-actions"><button class="btn btn-dark btn-sm" data-addrow="' + f.id + '">+ Ligne avec montant</button>' +
         (f.liste.length || f.id === "orange_internet" ? '<button class="btn btn-dark btn-sm" data-addliste="' + f.id + '">+ Site</button>' : "") +
-        '<span style="flex:1"></span><button class="btn btn-yellow btn-sm" data-print="' + f.id + '">Imprimer cette fiche</button></div></div>';
+        '<span style="flex:1"></span><button class="btn btn-yellow btn-sm" data-print="' + f.id + '">Imprimer cette fiche</button></div>' +
+        '<div class="pt-sg"><b>' + (signesDe(md, f.id).length ? "Fiche signée" : "Pas encore signée") + "</b>" + signesDe(md, f.id).map(function (s, i) {
+          return '<span class="pt-sc"><button data-voir="' + esc(s.p) + '" title="' + esc(s.nom) + '">Voir ' + (signesDe(md, f.id).length > 1 ? "le scan " + (i + 1) : "le scan") + " · " + esc(s.d) + '</button><button data-off="' + esc(s.p) + '" data-f="' + f.id + '" aria-label="Supprimer ce scan">×</button></span>'; }).join("") +
+        (UP ? "" : '<label class="btn btn-dark btn-sm pt-up">Ajouter le scan ou la photo<input type="file" accept="application/pdf,image/*" multiple data-scan="' + f.id + '"></label>') + "</div></div>";
     }).join("");
     h += '<div class="pt-foot">Les montants viennent du « Montant TTC » de chaque facture. Tu peux corriger n\'importe quelle case (texte ou montant) en cliquant dessus. ' +
       '<a href="#" id="pt-reset">Remettre les fiches d\'origine</a> · <a href="#" id="pt-clear">Vider les factures de ce mois</a></div>';
@@ -275,9 +382,12 @@
     qa("[data-print]").forEach(function (b) { b.onclick = function () { printFiches([findF(b.dataset.print)]); }; });
     q("#pt-print-all").onclick = function () { printFiches(choisies()); };
     qa("[data-choix]").forEach(function (c) { c.onchange = function () { NON[c.dataset.choix] = !c.checked; render(); }; });
+    qa("[data-scan]").forEach(function (c) { c.onchange = function () { ajouterSigne(Array.from(c.files), c.dataset.scan === "*" ? choisies().map(function (f) { return f.id; }) : [c.dataset.scan]); }; });
+    qa("[data-voir]").forEach(function (b) { b.onclick = function () { voirSigne(b.dataset.voir); }; });
+    qa("[data-off]").forEach(function (b) { b.onclick = function () { retirerSigne(b.dataset.f, b.dataset.off); }; });
     q("#pt-tout").onclick = function () { var tout = choisies().length === CFG.length; CFG.forEach(function (f) { NON[f.id] = tout; }); render(); };
     q("#pt-reset").onclick = function (e) { e.preventDefault(); if (confirm("Remettre les 4 fiches comme à l'origine ? Tes modifications de lignes seront perdues (pas les factures importées).")) { CFG = defaults(); saveCfg(); render(); } };
-    q("#pt-clear").onclick = function (e) { e.preventDefault(); if (confirm("Effacer les factures et montants saisis pour ce mois ?")) { saveMonth({ factures: {}, manuel: {} }); IMPORT = []; render(); } };
+    q("#pt-clear").onclick = function (e) { e.preventDefault(); if (confirm("Effacer les factures (PDF compris) et les montants saisis pour ce mois ? Les fiches signées sont gardées.")) { var pdfs = Object.values(monthData().factures).map(function (x) { return x.p; }).filter(Boolean); if (pdfs.length) setTimeout(async function () { if (await file) espace().remove(pdfs); }, 0); saveMonth({ factures: {}, manuel: {}, signes: monthData().signes || {} }); IMPORT = []; render(); } };
   }
 
   // ── Impression ──
@@ -300,6 +410,7 @@
     setTimeout(function () { w.focus(); w.print(); }, 300);
   }
 
-  window.renderPoints = function (root) { ROOT = root; render(); };
+  window.renderPoints = function (root) { ROOT = root; render(); synchro(); };
+  document.addEventListener("visibilitychange", function () { if (!document.hidden && ROOT && ROOT.isConnected && window.FlotteSpaces && FlotteSpaces.current() === "points" && STATE.auth) synchro(); });
   window.PointsParse = parseInvoice;
 })();
