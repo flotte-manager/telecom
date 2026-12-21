@@ -452,26 +452,77 @@ function renderFacture(k) {
   if (c) renderCompare(k);
 }
 
+// Raison probable d'un écart entre la base et la facture
+function ecartRaison(tab, it) {
+  var b = it.base || {}, r = it.inv || {};
+  if (tab === "new") return "Facturée mais absente de la base : ligne ouverte sans demande, ou oubliée dans la base ?";
+  if (tab === "gone") return "Dans la base mais plus facturée : résiliée, suspendue ou rattachée à un autre compte ?";
+  if (tab !== "diff") return "";
+  var d = (parseInt(r.montant, 10) || 0) - (parseInt(b.montant, 10) || 0);
+  if (r.formule && b.formule && String(r.formule).trim() !== String(b.formule).trim()) return "Changement d'offre : " + b.formule + " → " + r.formule;
+  if (d < 0) return "Montant en baisse sans changement d'offre : prorata, remise ou suspension ?";
+  return "Montant en hausse sans changement d'offre : option, régularisation ou hausse de tarif ?";
+}
+var OP_MAIL = { MTN: "Tidon-Rose.Koffi@mtn.com", Orange: "orangebusiness.oci@orange.com" };
+function mailEcarts(k) {
+  var sp = SPACES[k], u = ui(k), res = u.cmp.res, L = [];
+  var line = function (tab, it) {
+    var r = it.inv || it.base, b = it.base || {};
+    return "- " + r.numero + (b.site ? " (" + b.site + ")" : "") + (r.formule || b.formule ? " – " + (r.formule || b.formule) : "") +
+      (tab === "diff" ? " : " + fmtN(b.montant) + " → " + fmtN(it.inv.montant) + " FCFA HT" : " : " + fmtN(r.montant) + " FCFA HT");
+  };
+  if (res.new.length) L.push("Lignes facturées que nous n'avons pas demandées (merci de préciser la date et l'objet de leur ouverture) :\n" + res.new.map(function (it) { return line("new", it); }).join("\n"));
+  if (res.gone.length) L.push("Lignes de notre parc absentes de la facture (merci de confirmer si elles sont résiliées ou suspendues) :\n" + res.gone.map(function (it) { return line("gone", it); }).join("\n"));
+  if (res.diff.length) L.push("Lignes dont le montant a changé (merci d'expliquer l'écart) :\n" + res.diff.map(function (it) { return line("diff", it); }).join("\n"));
+  return {
+    to: OP_MAIL[sp.op] || "",
+    subject: "Demande d'explications – facture " + sp.op + " " + sp.label + " (" + u.cmp.file + ")",
+    body: "Bonjour,\n\nEn contrôlant la facture " + sp.op + " " + sp.label + " (" + u.cmp.file + "), nous avons relevé les écarts suivants par rapport à notre parc :\n\n" +
+      L.join("\n\n") + "\n\nMerci de nous apporter vos explications et, le cas échéant, d'établir un avoir.\n\nCordialement,\n\n" + ((STATE.auth && STATE.auth.name) || "Service Télécom")
+  };
+}
+function openMailEcarts(k) {
+  var m = mailEcarts(k), box = document.getElementById("sp-mail");
+  box.innerHTML = '<div class="card" style="margin:12px 0"><div class="card-title">Mail à l\'opérateur</div>' +
+    '<label class="sp-note">Destinataire <input id="sp-mail-to" value="' + esc2(m.to) + '" style="width:100%;margin-top:4px"></label>' +
+    '<label class="sp-note">Objet <input id="sp-mail-sub" value="' + esc2(m.subject) + '" style="width:100%;margin-top:4px"></label>' +
+    '<textarea id="sp-mail-body" style="width:100%;min-height:260px;margin-top:6px;font:13px var(--font)">' + esc2(m.body) + "</textarea>" +
+    '<div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap"><button class="btn btn-yellow" id="sp-mail-ol">Envoyer avec Outlook</button><button class="btn btn-dark" id="sp-mail-cp">Copier le message</button></div></div>';
+  document.getElementById("sp-mail-ol").onclick = function () {
+    window.open("https://outlook.office.com/mail/deeplink/compose?to=" + encodeURIComponent(document.getElementById("sp-mail-to").value) +
+      "&subject=" + encodeURIComponent(document.getElementById("sp-mail-sub").value) + "&body=" + encodeURIComponent(document.getElementById("sp-mail-body").value), "_blank");
+  };
+  document.getElementById("sp-mail-cp").onclick = function () {
+    navigator.clipboard.writeText(document.getElementById("sp-mail-body").value).then(function () { showToast("Message copié"); });
+  };
+  box.scrollIntoView({ behavior: "smooth" });
+}
+
 function renderCompare(k) {
   var sp = SPACES[k], u = ui(k), res = u.cmp.res, box = document.getElementById("sp-cmp");
   var cards = [["new", "Nouvelles", "sur la facture, absentes de la base", "var(--green)"], ["gone", "Absentes", "dans la base, pas sur la facture", "var(--red)"], ["diff", "Montant différent", "", "var(--orange)"], ["same", "Identiques", "", "var(--blue)"]];
   var list = res[u.cmpTab];
   var actions = { new: "Ajouter à la base", gone: "Retirer (archiver)", diff: "Prendre le montant de la facture" };
-  box.innerHTML = '<div class="sp-cmp-cards">' + cards.map(function (c) {
+  var nbEcarts = res.new.length + res.gone.length + res.diff.length;
+  box.innerHTML = (nbEcarts ? '<div class="sp-toolbar"><span class="sp-note" style="margin:0">' + nbEcarts + ' écart(s) entre la base et la facture</span><span style="flex:1"></span><button class="btn btn-dark" id="sp-mail-btn">Préparer le mail à ' + sp.op + "</button></div>" : "") +
+    '<div id="sp-mail"></div><div class="sp-cmp-cards">' + cards.map(function (c) {
     return '<button class="sp-cmp-card' + (u.cmpTab === c[0] ? " active" : "") + '" data-c="' + c[0] + '"><b style="color:' + c[3] + '">' + res[c[0]].length + "</b><span>" + c[1] + (c[2] ? "<br>" + c[2] : "") + "</span></button>";
   }).join("") + "</div>" +
     (u.cmpTab === "gone" ? '<div class="sp-note">Ces lignes restent dans la base tant que vous ne les retirez pas. Retirées, elles sont conservées dans les archives.</div>' : "") +
     (actions[u.cmpTab] && list.length ? '<div class="sp-toolbar"><label style="display:flex;gap:6px;align-items:center;font-size:13px;color:var(--muted)"><input type="checkbox" id="sp-all" style="width:16px;height:16px"> Tout sélectionner</label><span id="sp-sel" class="sp-note" style="margin:0">0 sélectionnée</span><span style="flex:1"></span><button class="btn btn-yellow" id="sp-apply">' + actions[u.cmpTab] + "</button></div>" : "") +
     (list.length ? '<div class="tbl-wrap"><table><thead><tr>' + (actions[u.cmpTab] ? "<th></th>" : "") + "<th>" + label(sp, "numero") + "</th><th>" + label(sp, "titulaire") + "</th><th>Formule</th>" +
-      (u.cmpTab === "diff" ? '<th class="num">Base</th><th class="num">Facture</th>' : '<th class="num">Montant HT</th>') + "</tr></thead><tbody>" +
+      '<th>Site / chantier</th>' + (u.cmpTab === "diff" ? '<th class="num">Base</th><th class="num">Facture</th><th class="num">Écart</th>' : '<th class="num">Montant HT</th>') + (u.cmpTab !== "same" ? "<th>Raison probable</th>" : "") + "</tr></thead><tbody>" +
       list.slice(0, 1500).map(function (it, i) {
         var r = it.inv || it.base, b = it.base || {};
         return "<tr>" + (actions[u.cmpTab] ? '<td><input type="checkbox" class="sp-chk" data-i="' + i + '" style="width:16px;height:16px"></td>' : "") +
           '<td class="mono">' + esc2(r.numero) + "</td><td>" + (esc2(b.titulaire || r.titulaire) || "—") + "</td><td>" + (esc2(r.formule || b.formule) || "—") + "</td>" +
-          (u.cmpTab === "diff" ? '<td class="num">' + fmtN(b.montant) + '</td><td class="num"><b>' + fmtN(it.inv.montant) + "</b></td>" : '<td class="num">' + fmtN(r.montant) + "</td>") + "</tr>";
+          "<td>" + (esc2(b.site) || "—") + "</td>" +
+          (u.cmpTab === "diff" ? '<td class="num">' + fmtN(b.montant) + '</td><td class="num"><b>' + fmtN(it.inv.montant) + '</b></td><td class="num">' + (function (d) { return (d > 0 ? "+" : "") + fmtN(d); })((parseInt(it.inv.montant, 10) || 0) - (parseInt(b.montant, 10) || 0)) + "</td>" : '<td class="num">' + fmtN(r.montant) + "</td>") +
+          (u.cmpTab !== "same" ? '<td style="font-size:12px;color:var(--dim)">' + esc2(ecartRaison(u.cmpTab, it)) + "</td>" : "") + "</tr>";
       }).join("") + "</tbody></table></div>" + (list.length > 1500 ? '<div class="sp-note">Affichage limité aux 1 500 premières lignes ; « Tout sélectionner » les inclut toutes.</div>' : "")
       : '<div class="sp-empty">Rien dans cette catégorie.</div>');
   box.querySelectorAll(".sp-cmp-card").forEach(function (b) { b.onclick = function () { u.cmpTab = b.dataset.c; renderCompare(k); }; });
+  var mb = document.getElementById("sp-mail-btn"); if (mb) mb.onclick = function () { openMailEcarts(k); };
   var all = document.getElementById("sp-all"), sel = document.getElementById("sp-sel");
   var count = function () { var n = all && all.checked ? list.length : box.querySelectorAll(".sp-chk:checked").length; if (sel) sel.textContent = n + " sélectionnée" + (n > 1 ? "s" : ""); };
   if (all) all.onchange = function () { box.querySelectorAll(".sp-chk").forEach(function (c) { c.checked = all.checked; }); count(); };
