@@ -20,7 +20,7 @@ import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 
 const DEFAULT_TO = "serge.adon@porteo-group.com";
 const DEFAULT_FROM = "Flotte Manager <onboarding@resend.dev>";
-const DEFAULT_APP_URL = "https://porteo-telecom.github.io/telecom/";
+const DEFAULT_APP_URL = "https://flotte-manager.github.io/telecom/";
 
 const ACTIONS: Record<string, string> = {
   AJOUT: "Ajout de ligne",
