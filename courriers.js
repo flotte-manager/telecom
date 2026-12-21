@@ -18,7 +18,7 @@
     ftth:          { nom: "Ligne FTTH", objet: "DEMANDE D'ABONNEMENT FIBRE", site: true, cpt: "internet" },
     lsi:           { nom: "Ligne LSI", objet: "DEMANDE DE LIGNE SPECIALISEE INTERNET (LSI)", site: true, cpt: "internet" }
   };
-  var box = null, M = null, C = null, BASE = [], DEMS = [], HIST = [], pret = false, err = "", timer = null, passe = 0;
+  var box = null, M = null, C = null, BASE = [], DEMS = [], ARCH = [], NET = [], HIST = [], pret = false, err = "", timer = null, passe = 0;
 
   function h(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
   function $(i) { return document.getElementById(i); }
@@ -38,10 +38,10 @@
   async function charger() {
     err = "";
     try {
-      var r = await Promise.all([table("flotte_config").select("*").eq("key", CLE), table("orange_flotte_records").select("*").order("uid").range(0, 999), table("orange_flotte_requests").select("*").order("uid").range(0, 999), table("telecom_journal").select("*").eq("espace", "courrier").order("created_at", { ascending: false }).range(0, 49)]);
+      var r = await Promise.all([table("flotte_config").select("*").eq("key", CLE), table("orange_flotte_records").select("*").order("uid").range(0, 999), table("orange_flotte_requests").select("*").order("uid").range(0, 999), table("telecom_journal").select("*").eq("espace", "courrier").order("created_at", { ascending: false }).range(0, 49), table("orange_flotte_archives").select("*").order("uid").range(0, 1999), table("orange_internet").select("*").order("uid").range(0, 999)]);
       var e = r.map(function (x) { return x.error; }).filter(Boolean)[0]; if (e) throw new Error(e.message);
       M = null; try { if (r[0].data && r[0].data[0]) M = JSON.parse(r[0].data[0].value); } catch (x) {}
-      BASE = r[1].data || []; DEMS = r[2].data || []; HIST = r[3].data || [];
+      BASE = r[1].data || []; DEMS = r[2].data || []; HIST = r[3].data || []; ARCH = r[4].data || []; NET = r[5].data || [];
     } catch (e) { err = e.message || String(e); }
     pret = true; if (!C) C = neuf("integration"); else if (!C.compte && M) C.compte = M.comptes[T[C.type].cpt] || "";
     dessiner();
@@ -208,6 +208,7 @@
       ".co{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,560px);gap:16px;align-items:start;color:var(--text)}.co h2{font-size:20px;margin:0 0 12px}.co-t{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:14px}.co-t button{border:1px solid var(--brd);background:var(--s1);color:var(--dim);border-radius:10px;padding:12px 10px;font:600 14px var(--font);cursor:pointer}.co-t button[aria-pressed=true]{border-color:var(--yellow);background:var(--accent-soft);color:var(--text);box-shadow:inset 0 0 0 1px var(--yellow)}" +
       ".co-c{background:var(--card-bg);border:1px solid var(--brd);border-radius:12px;padding:16px 18px;margin-bottom:12px}.co-g{display:grid;grid-template-columns:1fr 1fr;gap:12px}.co label{display:block;font-size:13px;color:var(--muted)}.co label.w{grid-column:1/-1}.co input:not([type=checkbox]),.co select{width:100%;margin-top:4px;padding:10px;border:1px solid var(--brd);border-radius:8px;background:var(--input-bg);color:var(--text);font:14px var(--font)}" +
       ".co-l{display:grid;grid-template-columns:128px minmax(0,1fr) minmax(0,1fr) 92px 36px;gap:8px;margin-bottom:8px;align-items:end}.co-l.s{grid-template-columns:150px minmax(0,1fr) 36px}.co-l input,.co-l select{margin-top:0!important}.co-l button{height:40px;border:0;background:none;color:var(--muted);font-size:20px;cursor:pointer;border-radius:8px}.co-l button:hover{color:var(--red)}.co-lh{font-size:12px;color:var(--muted);margin-bottom:4px}" +
+      ".co-l[data-i]{position:relative}.co-et{grid-column:1/-1;font-size:12px;color:var(--muted);margin-top:-3px}.co-et:empty{display:none}.co-dl{position:absolute;left:0;right:44px;top:44px;z-index:30;max-height:300px;overflow:auto;background:var(--card-bg);border:1px solid var(--brd);border-radius:10px;box-shadow:0 12px 32px rgba(0,0,0,.22);padding:4px}.co-l .co-dl button{display:flex;gap:12px;width:100%;height:auto;min-height:44px;align-items:center;text-align:left;padding:7px 10px;color:var(--text);font:14px var(--font)}.co-l .co-dl button:hover,.co-l .co-dl button.on{background:var(--accent-soft);color:var(--text)}.co-dl span{min-width:0;overflow-wrap:anywhere}.co-dl small{display:block;color:var(--muted);font-size:12px}.co-dm{padding:8px 10px;font-size:12px;color:var(--muted)}" +
       ".co-b{display:flex;gap:8px;flex-wrap:wrap}.co-b .btn-yellow{flex:1 1 200px;padding:13px}.co-manque{font-size:13px;color:var(--orange);margin-bottom:10px}.co-av{border:1px solid var(--orange);border-radius:12px;padding:14px 16px;margin-bottom:12px;font-size:14px;line-height:1.5}" +
       "#co-vue{position:sticky;top:12px}#co-vue canvas{width:100%;display:block;border:1px solid var(--brd);border-radius:6px;margin-bottom:10px;background:#fff}.co-msg{padding:60px 20px;text-align:center;color:var(--muted);border:1px dashed var(--brd);border-radius:10px}.co-h{display:flex;gap:10px;align-items:center;padding:9px 0;border-top:1px solid var(--brd);font-size:13px}.co-h:first-of-type{border-top:0}.co-h div{flex:1;min-width:0;overflow-wrap:anywhere}.co-h small{color:var(--muted);display:block}.co-ck{display:flex!important;align-items:center;gap:8px;color:var(--text)!important;font-size:14px!important;margin-top:14px}.co-ck input{width:18px;height:18px}" +
       "@media(max-width:1080px){.co{grid-template-columns:minmax(0,1fr)}#co-vue{position:static}}@media(max-width:720px){.co-t{grid-template-columns:1fr 1fr}.co-c{padding:14px}.co-l,.co-l.s{grid-template-columns:1fr 36px;border-bottom:1px solid var(--brd);padding-bottom:12px;margin-bottom:12px}.co-l>*{grid-column:1}.co-l button{grid-column:2;grid-row:1}.co-lh{display:none!important}}";
@@ -230,8 +231,8 @@
       '<div class="co-t">' + Object.keys(T).map(function (k) { return '<button data-type="' + k + '" aria-pressed="' + (k === C.type) + '">' + T[k].nom + "</button>"; }).join("") + "</div>" +
       (t.num ? '<div class="co-c">' + (dem.length ? '<button class="btn btn-dark" id="co-cons" style="width:100%;padding:12px;margin-bottom:14px">Consolider les demandes en attente (' + dem.length + ")</button>" : "") +
         '<div class="co-l co-lh' + (t.forfait ? "" : " s") + '"><span>Numéro</span><span>Nom</span>' + (t.forfait ? "<span>Forfait</span><span>F / mois</span>" : "") + "<span></span></div>" +
-        C.l.map(function (x, i) { return '<div class="co-l' + (t.forfait ? "" : " s") + '" data-i="' + i + '"><input data-c="n" list="co-nums" inputmode="numeric" placeholder="Numéro" aria-label="Numéro" value="' + h(x.n) + '"><input data-c="nom" placeholder="Nom" aria-label="Nom" value="' + h(x.nom) + '">' + (t.forfait ? '<select data-c="f" aria-label="Forfait"><option value="">Choisir le forfait</option>' + opt(FORFAITS.map(function (f) { return f[0]; }), x.f) + '</select><input data-c="d" inputmode="numeric" placeholder="F / mois" aria-label="Dotation par mois" value="' + h(x.d) + '">' : "") + '<button data-x="' + i + '" aria-label="Enlever ce numéro">×</button></div>'; }).join("") +
-        '<button class="btn btn-dark" id="co-plus">Ajouter un numéro</button><datalist id="co-nums">' + BASE.map(function (r) { return '<option value="' + h(r.msisdn) + '">' + h(r.nom) + "</option>"; }).join("") + "</datalist></div>" : "") +
+        C.l.map(function (x, i) { return '<div class="co-l' + (t.forfait ? "" : " s") + '" data-i="' + i + '"><input data-c="n" autocomplete="off" placeholder="Numéro ou nom" aria-label="Numéro ou nom à chercher" value="' + h(x.n) + '"><input data-c="nom" autocomplete="off" placeholder="Nom" aria-label="Nom" value="' + h(x.nom) + '">' + (t.forfait ? '<select data-c="f" aria-label="Forfait"><option value="">Choisir le forfait</option>' + opt(FORFAITS.map(function (f) { return f[0]; }), x.f) + '</select><input data-c="d" inputmode="numeric" placeholder="F / mois" aria-label="Dotation par mois" value="' + h(x.d) + '">' : "") + '<button data-x="' + i + '" aria-label="Enlever ce numéro">×</button><small class="co-et"></small></div>'; }).join("") +
+        '<button class="btn btn-dark" id="co-plus">Ajouter un numéro</button></div>' : "") +
       '<div class="co-c"><div class="co-g">' + (t.site ? "<label>" + (C.type === "ftth" ? "Formule fibre" : "Débit") + '<select data-k="formule">' + opt(C.type === "ftth" ? FIBRES : DEBITS, C.formule) + "</select></label>" + champ("Nombre de lignes", "nb", 0, 'type="number" min="1" max="50"') + (C.type === "lsi" ? '<label class="w">Type de liaison<select data-k="lien"><option value="principale"' + (C.lien === "principale" ? " selected" : "") + '>Liaison principale</option><option value="backup"' + (C.lien === "backup" ? " selected" : "") + ">Liaison de secours (backup)</option></select></label>" : "") + champ("Situation géographique", "site", 1, 'placeholder="Quartier, immeuble, repère"') + champ("Coordonnées GPS (facultatif)", "gps", 1) : "") +
       champ("Compte client", "compte") + champ("Date", "date", 0, 'type="date"') + champ("Destinataire", "a") + champ("Motif (facultatif)", "motif") + "</div>" +
       '<label class="co-ck"><input type="checkbox" id="co-cachet"' + (C.cachet ? " checked" : "") + (M && M.cachet ? "" : " disabled") + ">Mettre le cachet de l'entreprise</label></div>" +
@@ -240,7 +241,10 @@
       (M ? '<button class="btn btn-dark btn-sm" id="co-mod">Changer le modèle ou le cachet</button>' : "") + '<input type="file" id="co-file" accept=".json,application/json,image/png,image/jpeg" style="display:none"></div><div id="co-vue"><div class="co-msg">Préparation de l\'aperçu…</div></div></div>';
     box.querySelectorAll("[data-type]").forEach(function (b) { b.onclick = function () { var k = b.dataset.type, n = neuf(k); if (T[k].num && T[C.type].num) n.l = C.l; n.date = C.date; C = n; dessiner(); }; });
     box.querySelectorAll("[data-k]").forEach(function (e) { e.oninput = function () { var k = e.dataset.k; if (e.value === "__autre") { var v = prompt("Écrivez la formule ou le débit :"); if (v) C[k] = v.trim(); dessiner(); return; } C[k] = k === "nb" ? Math.max(1, parseInt(e.value, 10) || 1) : e.value; maj(); }; });
-    box.querySelectorAll(".co-l[data-i]").forEach(function (r) { var x = C.l[r.dataset.i]; r.querySelectorAll("[data-c]").forEach(function (e) {
+    box.querySelectorAll(".co-l[data-i]").forEach(function (r) { var x = C.l[r.dataset.i];
+      var et = function () { var t = etatDe(x), z = r.querySelector(".co-et"); z.textContent = t[0]; z.style.color = t[1] ? "var(--orange)" : ""; }; et();
+      r.querySelectorAll("[data-c=n],[data-c=nom]").forEach(function (e) { e.onfocus = e.onclick = function () { if (!box.querySelector(".co-dl") || !r.querySelector(".co-dl")) liste(r, x, e); }; e.onblur = fermer; e.onkeydown = clavier; });
+      r.querySelectorAll("[data-c]").forEach(function (e) {
       e.oninput = function () {
         var k = e.dataset.c;
         if (k === "f") { if (e.value === "__autre") { var v = prompt("Écrivez le nom du forfait :"); if (v) { x.f = v.trim(); x.d = ""; } dessiner(); return; } x.f = e.value; var f = FORFAITS.filter(function (y) { return y[0] === x.f; })[0]; if (f) { x.d = String(f[1]); r.querySelector("[data-c=d]").value = x.d; } }
@@ -248,8 +252,9 @@
           var ns = e.value.match(/\d[\d .-]{7,}\d/g) || [];                          // plusieurs numéros collés d'un coup
           if (ns.length === 1 && dg(ns[0]).length > 10 && dg(ns[0]).length % 10 === 0) ns = dg(ns[0]).match(/\d{10}/g);
           if (ns.length > 1) { var i = +r.dataset.i; C.l.splice.apply(C.l, [i, 1].concat(ns.map(function (z) { return remplir(Object.assign({}, x, { n: tel(z), nom: "" })); }))); dessiner(); return; }
-          x.n = e.value; if (dg(x.n).length === 10 && !x.nom) { remplir(x); r.querySelector("[data-c=nom]").value = x.nom; }
-        } else x[k] = e.value;
+          x.n = e.value; if (dg(x.n).length === 10 && trouve(x.n)) { remplir(x); dessiner(); var q = box.querySelector('.co-l[data-i="' + r.dataset.i + '"] [data-c=n]'); q.onfocus = null; q.focus(); return; }
+          et(); liste(r, x, e);
+        } else { x[k] = e.value; if (k === "nom") liste(r, x, e); }
         maj();
       }; }); });
     box.querySelectorAll("[data-x]").forEach(function (b) { b.onclick = function () { C.l.splice(b.dataset.x, 1); if (!C.l.length) C.l.push(ligne()); dessiner(); }; });
@@ -259,7 +264,49 @@
     $("co-cachet").onchange = function () { C.cachet = this.checked; maj(); }; $("co-file").onchange = function () { if (this.files[0]) importer(this.files[0]); };
     histo(); maj();
   }
-  function remplir(x) { var r = BASE.filter(function (b) { return tel(b.msisdn) === tel(x.n); })[0]; if (r) x.nom = r.nom || ""; return x; }
+  // ── Numéros de la base : flotte, demandes, archives (et Internet pour une résiliation) ──
+  function choix() {
+    var vu = {}, out = [], ajout = C.type === "integration" || C.type === "reintegration";
+    var met = function (l, etat, dedans) { l.forEach(function (b) {
+      var n = tel(b.msisdn || b.numero); if (n.length !== 10 || vu[n]) return; vu[n] = 1;
+      out.push({ n: n, nom: b.nom || b.titulaire || "", soc: b.societe || "", dot: b.dotation || "", compte: b.compte || "", etat: etat, dedans: dedans });
+    }); };
+    if (ajout) { met(pourType(), "Demande en attente", false); met(BASE, "Déjà dans la flotte", true); met(DEMS.filter(function (d) { return d.action === "AJOUT"; }), "Demande en attente", false); met(ARCH, "Archives", false); }
+    else { met(BASE, "Dans la flotte", true); if (C.type === "resiliation") met(NET, "Internet", true); met(ARCH, "Archives", false); }
+    out.sort(function (a, b) { return (a.dedans === b.dedans ? 0 : a.dedans ? 1 : -1) * (ajout ? 1 : -1); }); // à (ré)intégrer : archives et demandes d'abord ; à retirer : la flotte d'abord
+    return out;
+  }
+  function trouve(n) { n = tel(n); return choix().filter(function (c) { return c.n === n; })[0]; }
+  function remplir(x) {
+    var c = trouve(x.n); if (!c) return x;
+    x.nom = c.nom; if (c.dot) { var f = forfaitDe(c.dot); x.f = f.f; x.d = f.d; }
+    if (lignes().length <= 1 && M && M.comptes) C.compte = c.compte || M.comptes[T[C.type].cpt] || C.compte;
+    return x;
+  }
+  function etatDe(x) { // petit texte sous le numéro
+    if (dg(x.n).length !== 10) return ["", 0];
+    var c = trouve(x.n), ajout = C.type === "integration" || C.type === "reintegration";
+    if (!c) return ajout ? ["Nouveau numéro, pas encore dans la base", 0] : ["Ce numéro n'est pas dans la base : vérifiez-le", 1];
+    return [c.etat + (c.soc ? " · " + c.soc : ""), ajout ? c.dedans : !c.dedans];
+  }
+  function sans(t) { return String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase(); }
+  function liste(rang, x, champN) {
+    fermer(); var q = sans(champN.value).trim(), nq = dg(q), pris = {}; C.l.forEach(function (y) { if (y !== x) pris[tel(y.n)] = 1; });
+    if (champN.dataset.c === "nom" && dg(x.n)) return;
+    var r = choix().filter(function (c) { return !pris[c.n] && (!q || (nq && !/[a-z]/.test(q) ? c.n.indexOf(nq) >= 0 : q.split(/\s+/).every(function (m) { return sans(c.nom + " " + c.soc + " " + c.n).indexOf(m) >= 0; }))); });
+    if (!r.length || (r.length === 1 && r[0].n === dg(x.n))) return;
+    var z = document.createElement("div"); z.className = "co-dl"; z.setAttribute("role", "listbox");
+    z.innerHTML = r.slice(0, 60).map(function (c) { return '<button type="button" role="option" tabindex="-1" data-n="' + c.n + '"><b>' + c.n + "</b><span>" + (h(c.nom) || "Sans nom") + "<small>" + h([c.soc, c.etat].filter(Boolean).join(" · ")) + "</small></span></button>"; }).join("") + (r.length > 60 ? '<div class="co-dm">' + (r.length - 60) + " autres : tapez un nom ou un numéro</div>" : "");
+    z.onmousedown = function (e) { e.preventDefault(); }; // garde le champ actif pendant le choix
+    z.onclick = function (e) { var b = e.target.closest("[data-n]"); if (b) { x.n = b.dataset.n; x.nom = ""; remplir(x); fermer(); dessiner(); } };
+    rang.appendChild(z);
+  }
+  function fermer() { var z = box && box.querySelector(".co-dl"); if (z) z.remove(); }
+  function clavier(e) {
+    var z = box.querySelector(".co-dl"); if (!z) return; var b = [].slice.call(z.querySelectorAll("button")), i = b.findIndex(function (k) { return k.classList.contains("on"); });
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); if (i >= 0) b[i].classList.remove("on"); i = Math.max(0, Math.min(b.length - 1, i + (e.key === "ArrowDown" ? 1 : -1))); b[i].classList.add("on"); b[i].scrollIntoView({ block: "nearest" }); }
+    else if (e.key === "Enter" && i >= 0) { e.preventDefault(); b[i].click(); } else if (e.key === "Escape") fermer();
+  }
   // Fichier modèle (.json) ou simple image de cachet (PNG / JPG)
   function importer(f) {
     var img = /^image\//.test(f.type), r = new FileReader();
@@ -276,5 +323,5 @@
   function enPng(u) { return new Promise(function (ok, no) { var i = new Image(); i.onload = function () { var k = Math.min(1, 700 / i.width), c = document.createElement("canvas"); c.width = i.width * k; c.height = i.height * k; c.getContext("2d").drawImage(i, 0, 0, c.width, c.height); ok(c.toDataURL("image/png")); }; i.onerror = function () { no(new Error("image illisible")); }; i.src = u; }); }
 
   window.renderCourriers = function (el) { box = el; pret = false; dessiner(); charger(); };
-  window.oublierCourriers = function () { M = C = null; BASE = []; DEMS = []; HIST = []; pret = false; };
+  window.oublierCourriers = function () { M = C = null; BASE = []; DEMS = []; ARCH = []; NET = []; HIST = []; pret = false; };
 })();
