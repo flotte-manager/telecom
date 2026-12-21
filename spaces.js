@@ -106,11 +106,12 @@ var SPACES = {
   orange_mobile:   { op: "Orange", label: "Flotte mobile", builtin: true, rh: true },
   orange_internet: { op: "Orange", label: "Internet & LS", table: "orange_internet", parser: "orange_internet", cols: ["numero", "titulaire", "formule", "site", "montant"], labels: { numero: "Login / N° ADSL", titulaire: "N° ou login associé" } },
   bilan:           { op: "Bilan", label: "Tableau de bord", custom: true, render: "renderBilan" },
+  courriers:       { op: "Courriers", label: "Courriers", custom: true, render: "renderCourriers" },
   points:          { op: "Points", label: "Points mensuels", custom: true, render: "renderPoints" },
   orange_gps:      { op: "Orange", label: "SIM GPS", table: "orange_gps", parser: "orange", cols: ["numero", "titulaire", "site", "formule", "montant"], labels: { titulaire: "Véhicule / engin", site: "Site / chantier" } }
 };
-var ORDER = [["MTN", ["mtn_mobile", "mtn_internet"]], ["Orange", ["orange_mobile", "orange_internet", "orange_gps"]], ["Points", ["points"]], ["Bilan", ["bilan"]]];
-var OP_COLOR = { MTN: "var(--mtn)", Orange: "var(--orange-op)", Points: "var(--blue)", Bilan: "var(--yellow)" };
+var ORDER = [["MTN", ["mtn_mobile", "mtn_internet"]], ["Orange", ["orange_mobile", "orange_internet", "orange_gps"]], ["Courriers", ["courriers"]], ["Points", ["points"]], ["Bilan", ["bilan"]]];
+var OP_COLOR = { MTN: "var(--mtn)", Orange: "var(--orange-op)", Points: "var(--blue)", Bilan: "var(--yellow)", Courriers: "var(--green)" };
 var DATA = {};      // key -> {rows, loaded, loading}
 var UI = {};        // key -> {tab, q, soc, limit, cmp, cmpTab}
 var CUR = "mtn_mobile";
@@ -571,6 +572,7 @@ var _origLogout = logout;
 logout = async function () {
   if (_spCh) { try { SB.removeChannel(_spCh); } catch (e) {} _spCh = null; }
   if (window.oublierBilan) window.oublierBilan();
+  if (window.oublierCourriers) window.oublierCourriers();
   DATA = {}; UI = {}; CUR = "mtn_mobile"; OPERATEUR = "MTN";
   var sm = document.getElementById("space-main"); if (sm) { sm.style.display = "none"; sm.innerHTML = ""; }
   document.getElementById("nav-tabs").style.display = ""; document.getElementById("main").style.display = "";
