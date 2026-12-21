@@ -56,13 +56,13 @@
       '<div class="mail-top"><div class="modal-title">' + (editing ? "Modifier le mail" : "Voici le mail qui va partir") + '</div><button class="btn btn-dark btn-sm" id="mail-x">Fermer</button></div>' +
       '<div class="mail-in">' + row("À", "mail-to", M.to) + (editing || M.cc ? row("Copie", "mail-cc", M.cc) : "") + row("Objet", "mail-subject", M.subject) + (M.pj ? '<div class="mail-row"><span>Joint</span><b>' + h(M.pj.nom) + "</b></div>" : "") +
       (editing ? '<textarea id="mail-body">' + h(M.body) + "</textarea>" : '<div class="mail-txt">' + h(M.body) + "</div>") +
-      (long ? '<div class="mail-warn">Ce message est long : il sera copié, et il faudra le coller dans Outlook (Ctrl+V).</div>' : "") + "</div>" +
-      '<div class="mail-foot">' + (M.pj ? '<button class="btn btn-blue mail-go" id="mail-pj">Ouvrir dans Outlook, courrier joint</button><button class="btn btn-dark" id="mail-go">Outlook sur Internet</button>' : '<button class="btn btn-blue mail-go" id="mail-go">Ouvrir dans Outlook</button>') +
+      (long ? '<div class="mail-warn">Ce message est long : avec « Outlook sur Internet », il est copié et il faut le coller (Ctrl+V).</div>' : "") + "</div>" +
+      '<div class="mail-foot">' + (M.pj || long ? '<button class="btn btn-blue mail-go" id="mail-pj">Ouvrir dans Outlook' + (M.pj ? ", courrier joint" : "") + '</button><button class="btn btn-dark" id="mail-go">Outlook sur Internet</button>' : '<button class="btn btn-blue mail-go" id="mail-go">Ouvrir dans Outlook</button>') +
       '<button class="btn btn-dark" id="mail-edit">' + (editing ? "Voir l'aperçu" : "Modifier") + '</button><button class="btn btn-dark" id="mail-copy">Copier</button></div></div>';
     $("mail-x").onclick = close;
     $("mail-edit").onclick = function () { readFields(); editing = !editing; render(); };
     $("mail-copy").onclick = function () { readFields(); copy(M.body, "Message copié"); };
-    $("mail-go").onclick = go; if (M.pj) $("mail-pj").onclick = goPj;
+    $("mail-go").onclick = go; if ($("mail-pj")) $("mail-pj").onclick = goPj;
   }
 
   function copy(txt, msg) {
@@ -79,16 +79,16 @@
     var b64 = function (t) { var o = new TextEncoder().encode(t), r = ""; o.forEach(function (c) { r += String.fromCharCode(c); }); return btoa(r); };
     var plis = function (t) { return t.replace(/.{1,76}/g, "$&\r\n"); }, adr = function (t) { return addr(t).split(";").join(", "); };
     var mot = function (t) { return Array.from(t).reduce(function (l, c) { if (l[l.length - 1].length >= 30) l.push(""); l[l.length - 1] += c; return l; }, [""]).map(function (x) { return "=?UTF-8?B?" + b64(x) + "?="; }).join("\r\n "); };
-    var bd = "=_flotte_" + Date.now().toString(36), nom = M.pj.nom.replace(/["\r\n]/g, "");
+    var bd = "=_flotte_" + Date.now().toString(36), nom = M.pj ? M.pj.nom.replace(/["\r\n]/g, "") : "";
     return "To: " + adr(M.to) + "\r\n" + (addr(M.cc) ? "Cc: " + adr(M.cc) + "\r\n" : "") + "Subject: " + mot(M.subject) + "\r\nX-Unsent: 1\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=\"" + bd + "\"\r\n\r\n--" + bd +
-      "\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: base64\r\n\r\n" + plis(b64(M.body.replace(/\r?\n/g, "\r\n"))) + "\r\n--" + bd +
-      "\r\nContent-Type: application/pdf; name=\"" + nom + "\"\r\nContent-Transfer-Encoding: base64\r\nContent-Disposition: attachment; filename=\"" + nom + "\"\r\n\r\n" + plis(M.pj.b64) + "\r\n--" + bd + "--\r\n";
+      "\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: base64\r\n\r\n" + plis(b64(M.body.replace(/\r?\n/g, "\r\n"))) + "\r\n--" + bd + (!M.pj ? "--\r\n" :
+      "\r\nContent-Type: application/pdf; name=\"" + nom + "\"\r\nContent-Transfer-Encoding: base64\r\nContent-Disposition: attachment; filename=\"" + nom + "\"\r\n\r\n" + plis(M.pj.b64) + "\r\n--" + bd + "--\r\n");
   }
   function goPj() {
     readFields();
     if (!addr(M.to)) { showToast("Ajoutez un destinataire", "warn"); editing = true; render(); return; }
     var a = document.createElement("a"), u = URL.createObjectURL(new Blob([eml()], { type: "message/rfc822" }));
-    a.href = u; a.download = M.pj.nom.replace(/\.pdf$/i, "") + ".eml"; document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(u); }, 60000);
+    a.href = u; a.download = (M.pj ? M.pj.nom.replace(/\.pdf$/i, "") : M.subject.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^\w .-]+/g, " ").replace(/\s+/g, " ").trim()) + ".eml"; document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(u); }, 60000);
     if (M.parti) M.parti(); close(); showToast("Ouvrez le fichier téléchargé : Outlook s'ouvre, il reste à cliquer sur Envoyer");
   }
   function go() {
@@ -128,26 +128,33 @@
   }
   function note(r) {
     var m = String(r.motif || "").replace(/^demande (d.int|de r[ée]int)[ée]gration\s*[–-]?\s*/i, "").trim();
-    return /^(ajout via formulaire admin|import multiple( excel)?)$/i.test(m) ? "" : m;
+    return /formulaire|mail|import multiple|liste|l'admin|dotation/i.test(m) ? "" : m; // notes internes : elles ne partent pas chez l'opérateur
   }
   function lines(list) {
+    if (list.length > 6) return list.map(function (r, i) { // longue liste : une ligne par numéro
+      var d = parseInt(String(r.dotation || "").replace(/\D/g, ""), 10);
+      return (i + 1) + ". " + [tel(r.msisdn), r.nom, d && r.action !== "RETRAIT" && r.action !== "REMPLACEMENT" && String(d).replace(/\B(?=(\d{3})+$)/g, " ") + " FCFA", r.societe, r.imsi && (r.action === "REMPLACEMENT" ? "nouvelle puce " : "SIM ") + r.imsi].filter(Boolean).join(" – ");
+    }).join("\n");
     return list.map(function (r, i) {
+      if (r.action === "RETRAIT" || r.action === "REMPLACEMENT") r = Object.assign({}, r, { dotation: "" });
       var d = parseInt(String(r.dotation || "").replace(/\D/g, ""), 10), n = note(r);
-      var info = [r.fonction && "Fonction : " + r.fonction, d && "Dotation : " + String(d).replace(/\B(?=(\d{3})+$)/g, " ") + " FCFA",
-        r.societe && "Société : " + r.societe, r.zone && "Site : " + r.zone, r.imsi && "SIM / IMSI : " + r.imsi].filter(Boolean);
+      var info = [r.fonction && "Fonction : " + r.fonction, d && (r.action === "DOTATION" ? "Nouvelle dotation : " : "Dotation : ") + String(d).replace(/\B(?=(\d{3})+$)/g, " ") + " FCFA",
+        r.societe && "Société : " + r.societe, r.zone && "Site : " + r.zone, r.imsi && (r.action === "REMPLACEMENT" ? "Nouvelle puce : " : "SIM / IMSI : ") + r.imsi].filter(Boolean);
       return (i + 1) + ". " + tel(r.msisdn) + (r.nom ? " – " + r.nom : "") + info.map(function (x) { return "\n    " + x; }).join("") + (n ? "\n    Précision : " + n : "");
     }).join("\n\n");
   }
   function mailDemandes(rows, oper) {
-    var o = oper || op(), re = rows.filter(function (r) { return isRe(r, o); }), neu = rows.filter(function (r) { return !isRe(r, o); }), p = [];
+    var o = oper || op(), p = [], quois = [];
     var nb = function (l) { return l.length + (l.length > 1 ? " numéros" : " numéro"); };
-    if (neu.length) p.push("DEMANDE D'INTÉGRATION (" + nb(neu) + ")\n\n" + lines(neu));
-    if (re.length) p.push("DEMANDE DE RÉINTÉGRATION (" + nb(re) + ")\n\n" + lines(re));
-    var quoi = neu.length && re.length ? "d'intégration et de réintégration" : re.length ? "de réintégration" : "d'intégration";
+    [["D'INTÉGRATION", "d'intégration", function (r) { return (!r.action || r.action === "AJOUT") && !isRe(r, o); }], ["DE RÉINTÉGRATION", "de réintégration", function (r) { return (!r.action || r.action === "AJOUT") && isRe(r, o); }],
+      ["DE RETRAIT", "de retrait", function (r) { return r.action === "RETRAIT"; }], ["DE CHANGEMENT DE DOTATION", "de changement de dotation", function (r) { return r.action === "DOTATION"; }], ["DE REMPLACEMENT DE PUCE", "de remplacement de puce", function (r) { return r.action === "REMPLACEMENT"; }]].forEach(function (g) {
+      var l = rows.filter(g[2]); if (l.length) { p.push("DEMANDE " + g[0] + " (" + nb(l) + ")\n\n" + lines(l)); quois.push(g[1]); }
+    });
+    var s = quois.length > 1 ? "s" : "", quoi = quois.length > 1 ? quois.slice(0, -1).join(", ") + " et " + quois[quois.length - 1] : quois[0];
     window.apercuMail({
       op: o,
-      subject: "Demande " + quoi + " – " + nb(rows) + " – Flotte " + o + " PORTEO GROUP",
-      body: "Bonjour,\n\nMerci de bien vouloir traiter la demande " + quoi + " ci-dessous, pour notre flotte mobile " + o + ".\n\n" + p.join("\n\n\n") +
+      subject: (quois.length > 2 ? "Demandes de flotte" : "Demande" + s + " " + quoi) + " – " + nb(rows) + " – Flotte " + o + " PORTEO GROUP",
+      body: "Bonjour,\n\nMerci de bien vouloir traiter " + (s ? "les demandes " : "la demande ") + quoi + " ci-dessous, pour notre flotte mobile " + o + ".\n\n" + p.join("\n\n\n") +
         "\n\n\nMerci de nous confirmer la prise en compte par retour de mail.\n\nCordialement,\n\nADON Serge Aristide\nResponsable Télécom – PORTEO GROUP"
     });
   }

@@ -6,7 +6,7 @@
 //  • l'autre opérateur  : lecture / écriture directe dans ses tables
 // ════════════════════════════════════════════════════════════════
 (function () {
-  var AUTRE = { MTN: [], Orange: [] }, FILTRE = "Tous", OPS = ["MTN", "Orange"], occupe = false;
+  var AUTRE = { MTN: [], Orange: [] }, FILTRE = "Tous", OPS = ["MTN", "Orange"], occupe = false, SEL = new Set();
   function $(id) { return document.getElementById(id); }
   function adm() { return STATE.auth && STATE.auth.role === "admin"; }
   function other() { return OPERATEUR === "Orange" ? "MTN" : "Orange"; }
@@ -49,9 +49,18 @@
       "#dt-filtre{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}#dt-filtre button{padding:9px 16px;border-radius:9px;border:1px solid var(--brd);background:var(--card-bg);color:var(--text);font:600 14px var(--font);cursor:pointer;display:inline-flex;gap:7px;align-items:center}" +
       "#dt-filtre button[aria-pressed=true]{outline:2px solid var(--blue);outline-offset:-1px;font-weight:800}" +
       "#view-pending .dt-act{display:flex;gap:8px;flex-wrap:wrap}#view-pending .dt-note{font-size:13px;color:var(--muted);margin-top:8px}" +
-      "#dt-mails{display:contents}";
+      "#dt-mails{display:contents}.dt-chk,#dt-tout{width:20px;height:20px;flex:none;cursor:pointer;accent-color:var(--blue)}.dt-tous{display:flex;align-items:center;gap:10px;font-size:14px;color:var(--text);padding:4px 14px 12px;cursor:pointer}";
     document.head.appendChild(s);
   }
+  function dejaEnvoye(r) { return /envoy[ée]+e? à (MTN|Orange) le/i.test(r.motif || ""); }
+  // Cocher une demande, en cartes ou en tableau
+  document.addEventListener("change", function (e) {
+    var c = e.target; if (!c.classList || !c.classList.contains("dt-chk")) return;
+    if (c.checked) SEL.add(c.dataset.k); else SEL.delete(c.dataset.k);
+    entete(); compteur();
+  });
+  function compteur() { var n = coches().length, e = $("pending-sel-count"); if (e) e.textContent = "(" + n + " choisie" + (n > 1 ? "s" : "") + ")"; var t = $("dt-tout"); if (t) t.checked = n > 0 && n === shown().length; }
+  toggleAllPending = function (v) { shown().forEach(function (x) { if (v) SEL.add(x.k); else SEL.delete(x.k); }); renderPending(); };
   function badge(op) { return '<span class="dt-op ' + op + '"><i></i>' + op + "</span>"; }
 
   function entete() {
@@ -64,14 +73,15 @@
     }).join("");
     f.querySelectorAll("button").forEach(function (b) { b.onclick = function () { FILTRE = b.dataset.op; renderPending(); }; });
     // Un mail par opérateur ; Orange passe aussi par courrier
-    var m = $("dt-mails"), aj = shown().filter(function (x) { return x.r.action === "AJOUT"; });
+    var m = $("dt-mails"), vus = shown(), choisis = vus.filter(function (x) { return SEL.has(x.k); });
+    var liste = function (op) { var l = (choisis.length ? choisis : vus.filter(function (x) { return !dejaEnvoye(x.r); })); return l.filter(function (x) { return x.op === op; }); };
     m.innerHTML = '<button class="btn btn-yellow" style="font-size:13px" data-remp="1">Remplacer une puce</button>' + OPS.map(function (op) {
-      var c = aj.filter(function (x) { return x.op === op; }).length;
-      return c ? '<button class="btn btn-dark" style="font-size:12px" data-mail="' + op + '">Mail ' + op + " (" + c + ")</button>" : "";
+      var c = liste(op).length;
+      return c ? '<button class="btn btn-dark" style="font-size:12px" data-mail="' + op + '">Mail ' + op + " (" + c + (choisis.length ? " choisie" + (c > 1 ? "s" : "") : "") + ")</button>" : "";
     }).join("") + ["integration", "reintegration", "prepaye"].map(function (t) {
       var c = lettres(t).length; return c ? '<button class="btn btn-dark" style="font-size:12px" data-lettre="' + t + '">Courrier Orange : ' + Courriers.nom(t).toLowerCase() + " (" + c + ")</button>" : "";
     }).join("");
-    m.querySelectorAll("[data-mail]").forEach(function (b) { b.onclick = function () { mail(aj.filter(function (x) { return x.op === b.dataset.mail; })); }; });
+    m.querySelectorAll("[data-mail]").forEach(function (b) { b.onclick = function () { mail(liste(b.dataset.mail)); }; });
     m.querySelector("[data-remp]").onclick = function () { Puces.remplacer(); };
     m.querySelectorAll("[data-lettre]").forEach(function (b) { b.onclick = function () { Courriers.ouvrir(b.dataset.lettre, lettres(b.dataset.lettre)); }; });
   }
@@ -87,11 +97,11 @@
     if (!adm()) return _rp.apply(this, arguments);
     css(); entete();
     var l = shown();
-    $("pending-list").innerHTML = l.map(function (x) {
+    $("pending-list").innerHTML = (l.length > 1 ? '<label class="dt-tous"><input type="checkbox" id="dt-tout">Tout choisir</label>' : "") + l.map(function (x) {
       var r = x.r, c = CLR[r.action] || "var(--blue)", att = r.status === "PENDING_FACTURE";
       var fields = [["MSISDN", r.msisdn], ["Nom", r.nom], ["Fonction", r.fonction], ["Dotation", dot(r)], ["Société", r.societe], ["Zone", r.zone], [r.action === "REMPLACEMENT" ? "Nouvelle puce" : "IMSI", r.imsi]].filter(function (f) { return f[1]; });
       return '<div class="req-card ' + x.op + '" data-k="' + esc(x.k) + '"><div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:8px;margin-bottom:8px">' +
-        '<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">' + badge(x.op) + '<span class="badge" style="color:' + c + ";border:1px solid " + c + '">' + esc(LBL[r.action] || r.action) + "</span>" +
+        '<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><input type="checkbox" class="dt-chk" aria-label="Choisir cette demande" data-k="' + esc(x.k) + '"' + (SEL.has(x.k) ? " checked" : "") + ">" + badge(x.op) + '<span class="badge" style="color:' + c + ";border:1px solid " + c + '">' + esc(LBL[r.action] || r.action) + "</span>" +
         '<span style="font-size:12px;color:var(--muted)">' + esc(r.date) + " · " + esc(r.rh_name) + (r.rh_company ? " (" + esc(r.rh_company) + ")" : "") + "</span></div>" +
         '<div class="dt-act">' + (x.op === "Orange" && Courriers.type(r) ? '<button class="btn btn-yellow btn-sm" data-a="lettre">Faire le courrier</button>' : "") + (peutDot(r) ? '<button class="btn btn-dark btn-sm" data-a="dot">Dotation</button>' : "") +
         (r.action === "REMPLACEMENT" ? Puces.boutons(x) : '<button class="btn btn-green btn-sm" data-a="ok">' + (att ? "Forcer l'approbation" : "Approuver") + "</button>") + '<button class="btn btn-red btn-sm" data-a="non">' + (r.action === "REMPLACEMENT" ? "Annuler" : "Rejeter") + '</button></div></div>' +
@@ -103,23 +113,23 @@
       b.onclick = function () { var k = b.closest(".req-card").dataset.k; ({ ok: approuver, non: rejeter, dot: dotation, lettre: lettre })[b.dataset.a](k); };
     });
     $("pending-list").querySelectorAll("[data-pu]").forEach(function (b) { b.onclick = function () { Puces.clic(b.dataset.pu, get(b.closest(".req-card").dataset.k)); }; });
+    var tt = $("dt-tout"); if (tt) tt.onchange = function () { toggleAllPending(this.checked); }; compteur();
     if (PENDING_VIEW_MODE === "table") renderPendingTable();
   };
 
   renderPendingTable = function () {
     if (!adm()) return _rpt.apply(this, arguments);
     var tb = $("pending-table-body"); if (!tb) return;
-    var chk = new Set(Array.from(tb.querySelectorAll(".pending-chk:checked")).map(function (c) { return c.dataset.k; }));
     tb.innerHTML = shown().map(function (x) {
       var r = x.r;
-      return '<tr><td style="text-align:center"><input type="checkbox" class="pending-chk" data-k="' + esc(x.k) + '"' + (chk.has(x.k) ? " checked" : "") + ' onchange="updatePendingSelCount()"></td><td>' + badge(x.op) + "</td><td>" + esc(LBL[r.action] || r.action) +
+      return '<tr><td style="text-align:center"><input type="checkbox" class="pending-chk dt-chk" data-k="' + esc(x.k) + '"' + (SEL.has(x.k) ? " checked" : "") + '></td><td>' + badge(x.op) + "</td><td>" + esc(LBL[r.action] || r.action) +
         '</td><td class="mono">' + esc(r.msisdn) + '</td><td style="font-weight:600">' + (esc(r.nom) || "—") + "</td><td>" + (esc(r.fonction) || "—") + "</td><td>" + (dot(r) || "—") +
         (peutDot(r) ? ' <button class="dot-edit-sm" title="Modifier la dotation">✏️</button>' : "") + "</td><td>" + (esc(r.societe) || "—") + "</td><td>" + (esc(r.zone) || "—") +
         '</td><td style="max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="' + esc(r.motif) + '">' + (esc(r.motif) || "—") + "</td><td>" + esc(r.date) + "</td><td>" + (esc(r.rh_name) || "—") + "</td></tr>";
     }).join("") || '<tr><td colspan="12" style="text-align:center;padding:30px;color:var(--muted)">Aucune demande en attente</td></tr>';
     tb.querySelectorAll(".dot-edit-sm").forEach(function (b) { b.onclick = function () { dotation(b.closest("tr").querySelector(".pending-chk").dataset.k); }; });
-    var a = $("chk-all-pending"); if (a) a.checked = false;
-    updatePendingSelCount();
+    var a = $("chk-all-pending"); if (a) a.checked = shown().length > 0 && shown().every(function (x) { return SEL.has(x.k); });
+    compteur();
   };
 
   // ── Actions ──
@@ -171,18 +181,18 @@
     } });
   }
   function mail(l) {
-    if (!l.length) { showToast("Aucune demande d'ajout à envoyer", "warn"); return; }
+    if (!l.length) { showToast("Aucune demande à envoyer", "warn"); return; }
     if (l.some(function (x) { return x.op !== l[0].op; })) { showToast("Un mail par opérateur : choisissez MTN ou Orange", "warn"); return; }
     buildAndShowPendingEmail(l.map(function (x) { return x.r; }), l[0].op);
   }
-  function coches() { return Array.from(document.querySelectorAll(".pending-chk:checked")).map(function (c) { return get(c.dataset.k); }).filter(Boolean); }
+  function coches() { return shown().filter(function (x) { return SEL.has(x.k); }); }
   approveSelectedPending = async function () {
     var l = coches(), n = 0; if (!l.length) { showToast("Sélectionnez au moins une demande", "warn"); return; }
     for (var i = 0; i < l.length; i++) if ((await approuver(l[i].k, true)) !== false) n++;
     showToast(n + " demande(s) approuvée(s)" + (n < l.length ? " sur " + l.length : ""), n < l.length ? "warn" : "ok");
   };
-  exportSelectedPendingEmail = function () { mail(coches().filter(function (x) { return x.r.action === "AJOUT"; })); };
-  exportPendingEmail = function () { mail(shown().filter(function (x) { return x.r.action === "AJOUT"; })); };
+  exportSelectedPendingEmail = function () { mail(coches()); };
+  exportPendingEmail = function () { mail(shown()); };
   exportPendingExcel = function () {
     var l = shown(); if (!l.length) { showToast("Aucune demande à exporter", "warn"); return; }
     var ws = XLSX.utils.aoa_to_sheet([["N°", "OPÉRATEUR", "ACTION", "MSISDN", "NOM", "FONCTION", "DOTATION (FCFA)", "SOCIÉTÉ", "ZONE", "IMSI", "MOTIF", "DATE", "SOUMIS PAR", "STATUT"]].concat(l.map(function (x, i) {
@@ -203,7 +213,7 @@
   };
   var _sa = startApp; startApp = function () { _sa.apply(this, arguments); charger(); };
   var _sv = showView; showView = function (v) { _sv.apply(this, arguments); if (v === "pending") charger(); };
-  var _lo = logout; logout = function () { AUTRE = { MTN: [], Orange: [] }; FILTRE = "Tous"; return _lo.apply(this, arguments); };
+  var _lo = logout; logout = function () { AUTRE = { MTN: [], Orange: [] }; SEL.clear(); FILTRE = "Tous"; return _lo.apply(this, arguments); };
   setInterval(function () { if (!document.hidden) charger(); }, 30000);
   document.addEventListener("visibilitychange", function () { if (!document.hidden) charger(); });
 })();
