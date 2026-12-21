@@ -132,7 +132,35 @@
     return barresH(l.map(function (s) { return { nom: s.nom, total: sum(s), parts: OPS.filter(function (o) { return F.op === "Tous" || F.op === o; }).map(function (o) { return [o, o === "MTN" ? "var(--v4)" : "var(--v5)", s[k][o]]; }) }; }), Math.max.apply(null, l.map(sum)), k === "d" ? " F" : "");
   }
   function leg(l) { return '<div class="bi-leg">' + l.map(function (x) { return '<span><i style="background:' + x[1] + '"></i>' + x[0] + "</span>"; }).join("") + "</div>"; }
-  function kpi(v, l, n) { return '<div class="bi-k"><span>' + l + "</span><b>" + v + "</b><small>" + (n || "&nbsp;") + "</small></div>"; }
+  function kpi(v, l, n, k) { return '<button type="button" class="bi-k" data-k="' + k + '"><span>' + l + "</span><b>" + v + "</b><small>" + (n || "&nbsp;") + "</small><em>Voir la liste</em></button>"; }
+
+  // ── Une case du haut ouvre la liste qui va avec ──
+  function liste(k, c) {
+    if (k === "dem") { FlotteSpaces.switchSpace(F.op === "Orange" ? "orange_mobile" : "mtn_mobile").then(function () { showView("pending"); }); return; }
+    var mvt = k === "ajout" || k === "retrait" || k === "libere", l, titre;
+    if (mvt) { l = c.mv.filter(function (x) { return x.type === (k === "ajout" ? "ajout" : "retrait"); }); titre = k === "ajout" ? "Ajouts" : k === "retrait" ? "Retraits" : "Dotation des numéros retirés"; }
+    else { l = c.rec.slice(); titre = k === "dot" ? "Dotation par numéro" : "Numéros actifs"; }
+    if (k === "dot" || k === "libere") l = l.slice().sort(function (a, b) { return b.dot - a.dot; });
+    var m = document.getElementById("bi-liste"); if (m) m.remove();
+    m = document.createElement("div"); m.id = "bi-liste"; m.className = "bi no-relabel"; m.setAttribute("role", "dialog"); m.setAttribute("aria-modal", "true"); m.setAttribute("aria-label", titre);
+    m.innerHTML = '<div class="bi-lb"><div class="bi-lt"><h3>' + titre + '<small id="bi-ln"></small></h3><button type="button" class="btn btn-dark" id="bi-lx">Fermer</button></div><input type="search" id="bi-lq" placeholder="Chercher un nom, un numéro, une société"><div class="bi-ls" id="bi-ll"></div></div>';
+    document.body.appendChild(m); document.body.style.overflow = "hidden";
+    var retour = document.activeElement, max = 60;
+    var fermer = function () { m.remove(); document.body.style.overflow = ""; document.removeEventListener("keydown", esc); if (retour && retour.isConnected) retour.focus(); };
+    var esc = function (e) { if (e.key === "Escape") fermer(); };
+    var voir = function () {
+      var q = document.getElementById("bi-lq").value.trim().toLowerCase(), qn = q.replace(/\s/g, "");
+      var r = q ? l.filter(function (x) { return (x.nom + " " + x.soc + " " + x.op + " " + (x.fn || "") + " " + (x.motif || "")).toLowerCase().indexOf(q) >= 0 || (/^\d+$/.test(qn) && String(x.num).indexOf(qn) >= 0); }) : l;
+      document.getElementById("bi-ln").textContent = fr(r.length) + (r.length > 1 ? " numéros · " : " numéro · ") + fr(r.reduce(function (s, x) { return s + x.dot; }, 0)) + " F par mois";
+      var z = document.getElementById("bi-ll");
+      z.innerHTML = r.slice(0, max).map(function (x) {
+        return '<div class="bi-li"><i style="background:' + (x.op === "MTN" ? "var(--v4)" : "var(--v5)") + '"></i><div><b>' + h(x.num) + "</b> " + h(x.nom || "sans nom") + "<small>" + h([x.op, x.soc, mvt ? x.d.toLocaleDateString("fr-FR") : x.fn].filter(Boolean).join(" · ")) + (mvt && x.motif ? "<br>" + h(x.motif) : "") + "</small></div><strong>" + (x.dot ? fr(x.dot) + " F" : "—") + "</strong></div>"; }).join("") || '<div class="bi-vide">Aucun numéro.</div>';
+      if (r.length > max) { var b = document.createElement("button"); b.type = "button"; b.className = "btn btn-dark"; b.style.cssText = "width:100%;padding:13px;margin:10px 0"; b.textContent = "Voir plus (" + fr(r.length - max) + ")"; b.onclick = function () { max += 100; voir(); }; z.appendChild(b); }
+    };
+    document.getElementById("bi-lq").oninput = function () { max = 60; voir(); };
+    document.getElementById("bi-lx").onclick = fermer; m.onclick = function (e) { if (e.target === m) fermer(); };
+    document.addEventListener("keydown", esc); voir(); document.getElementById("bi-lx").focus();
+  }
   function seg(nom, val, opts) { return '<div class="bi-seg" role="group" aria-label="' + nom + '">' + opts.map(function (o) { return '<button data-f="' + nom + '" data-v="' + o[0] + '" aria-pressed="' + (val === o[0]) + '">' + o[1] + "</button>"; }).join("") + "</div>"; }
 
   function css() {
@@ -144,7 +172,8 @@
       ".bi-top{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px}.bi-top h2{margin:0 auto 0 0;font-size:20px;font-weight:700}.bi-top h2 small{display:block;font-size:12px;font-weight:400;color:var(--muted);margin-top:2px}" +
       ".bi-seg{display:inline-flex;border:1px solid var(--brd);border-radius:9px;overflow:hidden;background:var(--s1)}.bi-seg button{border:0;background:none;color:var(--dim);font:500 13px var(--font);padding:8px 12px;cursor:pointer}.bi-seg button+button{border-left:1px solid var(--brd)}.bi-seg button[aria-pressed=true]{background:var(--accent-soft);color:var(--text);font-weight:600}" +
       ".bi #bi-soc{padding:9px 12px;border:1px solid var(--brd);border-radius:9px;background:var(--s1);color:var(--text);font:600 13px var(--font);max-width:100%;width:auto}@media(max-width:820px){.bi #bi-soc{width:100%}}" +
-      ".bi-ks{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:12px;margin-bottom:12px}.bi-k,.bi-c{background:var(--card-bg);border:1px solid var(--brd);border-radius:12px}.bi-k{padding:14px 16px;min-width:0}.bi-k span{font-size:13px;color:var(--muted);display:block}.bi-k b{display:block;font-size:26px;font-weight:700;margin:4px 0 2px;font-variant-numeric:normal;white-space:nowrap}.bi-k small{font-size:12px;color:var(--muted)}" +
+      ".bi-ks{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:12px;margin-bottom:12px}.bi-k,.bi-c{background:var(--card-bg);border:1px solid var(--brd);border-radius:12px}.bi-k{padding:14px 16px;min-width:0}.bi-k span{font-size:13px;color:var(--muted);display:block}.bi-k b{display:block;font-size:26px;font-weight:700;margin:4px 0 2px;font-variant-numeric:normal;white-space:nowrap}.bi-k small{font-size:12px;color:var(--muted);display:block}.bi-k{text-align:left;font-family:var(--font);color:var(--text);cursor:pointer}.bi-k:hover{border-color:var(--blue)}.bi-k:focus-visible{outline:2px solid var(--blue);outline-offset:2px}.bi-k em{display:block;font:600 12px var(--font);color:var(--blue);margin-top:7px}@media print{.bi-k em{display:none}}" +
+      "#bi-liste{position:fixed;inset:0;z-index:2500;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;padding:24px}.bi-lb{background:var(--card-bg);border:1px solid var(--brd);border-radius:14px;width:100%;max-width:760px;max-height:100%;height:820px;display:flex;flex-direction:column;overflow:hidden}.bi-lt{display:flex;gap:12px;align-items:center;padding:16px 18px 12px}.bi-lt h3{margin:0 auto 0 0;font-size:18px;min-width:0}.bi-lt small{display:block;font-size:13px;font-weight:400;color:var(--muted);margin-top:3px}#bi-lq{margin:0 18px 10px;padding:12px;border:1px solid var(--brd);border-radius:9px;background:var(--input-bg);color:var(--text);font:16px var(--font);width:auto}.bi-ls{overflow-y:auto;padding:0 18px calc(12px + env(safe-area-inset-bottom));flex:1}.bi-li{display:flex;gap:11px;padding:11px 0;border-top:1px solid var(--brd);font-size:14px;align-items:flex-start}.bi-li i{width:10px;height:10px;border-radius:50%;flex:none;margin-top:5px}.bi-li div{flex:1;min-width:0;overflow-wrap:anywhere}.bi-li small{display:block;font-size:13px;color:var(--muted);margin-top:2px}.bi-li strong{white-space:nowrap}@media(max-width:700px){#bi-liste{padding:0}.bi-lb{border-radius:0;border:0;height:100%;max-width:none}}" +
       ".bi-g{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}.bi-c{padding:16px 18px;min-width:0}.bi-c.w{grid-column:1/-1}.bi-ch{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px}.bi-ch h3{margin:0 auto 0 0;font-size:15px;font-weight:600}" +
       ".bi svg{display:block;max-width:100%}.bi svg text{font:12px var(--font);fill:var(--muted);font-variant-numeric:tabular-nums}.bi svg .bi-val{fill:var(--text);font-weight:600}.bi-grid{stroke:var(--brd);stroke-width:1}.bi-hit{fill:transparent;outline:none}.bi-hit:hover,.bi-hit:focus-visible{fill:color-mix(in srgb,var(--text) 6%,transparent)}" +
       ".bi-leg{display:flex;gap:14px;flex-wrap:wrap;font-size:13px;color:var(--dim)}.bi-leg i,.bi-tip i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px}" +
@@ -170,8 +199,8 @@
     box.innerHTML = '<div class="bi"><div class="bi-top"><h2>Tableau de bord<small>' + (busy ? "Actualisation…" : err ? "Actualisation impossible : " + h(err) : "Mis à jour à " + at.toTimeString().slice(0, 5)) + (F.op === "Tous" ? "" : " · " + F.op) + (F.soc ? " · " + h(F.soc) : "") + " · mouvements " + per + "</small></h2>" +
       '<div class="bi-act" style="display:contents">' + '<select id="bi-soc" aria-label="Société"><option value="">Toutes les sociétés</option>' + socs().map(function (s) { return "<option" + (s === F.soc ? " selected" : "") + ">" + h(s) + "</option>"; }).join("") + "</select>" + seg("op", F.op, [["Tous", "Tous"], ["MTN", "MTN"], ["Orange", "Orange"]]) + seg("per", F.per, [["1", "Ce mois"], ["3", "3 mois"], ["an", "Cette année"], ["12", "12 mois"], ["tout", "Tout"]]) +
       '<button class="btn btn-dark" id="bi-re">Actualiser</button><button class="btn btn-dark" id="bi-xl">Excel</button><button class="btn btn-dark" id="bi-pdf">Imprimer / PDF</button></div></div>' +
-      '<div class="bi-ks">' + kpi(fr(c.rec.length), "Numéros actifs", [c.tr[0].n ? fr(c.tr[0].n) + " sans dotation" : "", c.sansNom ? fr(c.sansNom) + " sans nom" : ""].filter(Boolean).join(" · ") || "tous complets") + kpi(court(c.dot) + " F", "Dotation par mois", fr(c.dot) + " F") +
-      kpi(fr(c.tot.ajout), "Ajouts", per) + kpi(fr(c.tot.retrait), "Retraits", per) + kpi(court(c.tot.libere) + " F", "Dotation des retirés", "par mois, " + per) + kpi(fr(c.dem), "Demandes en attente", "à traiter") + "</div>" +
+      '<div class="bi-ks">' + kpi(fr(c.rec.length), "Numéros actifs", [c.tr[0].n ? fr(c.tr[0].n) + " sans dotation" : "", c.sansNom ? fr(c.sansNom) + " sans nom" : ""].filter(Boolean).join(" · ") || "tous complets", "act") + kpi(court(c.dot) + " F", "Dotation par mois", fr(c.dot) + " F", "dot") +
+      kpi(fr(c.tot.ajout), "Ajouts", per, "ajout") + kpi(fr(c.tot.retrait), "Retraits", per, "retrait") + kpi(court(c.tot.libere) + " F", "Dotation des retirés", "par mois, " + per, "libere") + kpi(fr(c.dem), "Demandes en attente", "à traiter", "dem") + "</div>" +
       '<div class="bi-g"><div class="bi-c w"><div class="bi-ch"><h3>Mouvements par mois</h3>' + leg(MV.map(function (t) { return [t[1], t[2]]; })) + '</div><div id="bi-m"></div>' +
       '<div class="bi-note">Les ajouts comprennent les numéros chargés dans la base lors de l\'import des factures. Un numéro compte une seule fois par mois.</div>' +
       '<details><summary>Voir les chiffres</summary><div class="bi-sc"><table class="bi-t"><tr><th>Mois</th>' + MV.map(function (t) { return '<th class="n">' + t[1] + "</th>"; }).join("") + "</tr>" + c.mois.slice().reverse().map(function (m) { return "<tr><td>" + nomMois(m.k) + "</td>" + MV.map(function (t) { return '<td class="n">' + fr(m[t[0]]) + "</td>"; }).join("") + "</tr>"; }).join("") + "</table></div></details></div>" +
@@ -183,6 +212,7 @@
         return '<tr><td style="white-space:nowrap">' + x.d.toLocaleDateString("fr-FR", { day: "2-digit", month: "2-digit" }) + "</td><td>" + TYPE[x.type] + " " + x.op + "</td><td>" + h(x.num) + (x.nom ? '<br><span style="color:var(--muted)">' + h(x.nom) + "</span>" : "") + '</td><td class="n">' + (x.dot ? fr(x.dot) : "—") + "</td></tr>"; }).join("") + "</table></div>" : '<div class="bi-vide">Aucun mouvement sur cette période.</div>') + "</div></div></div>";
     var g = document.getElementById("bi-m"); g.innerHTML = gMois(c, Math.max(280, g.clientWidth));
     box.querySelectorAll("[data-f]").forEach(function (b) { b.onclick = function () { F[b.dataset.f] = b.dataset.v; dessiner(); }; });
+    box.querySelectorAll("[data-k]").forEach(function (b) { b.onclick = function () { liste(b.dataset.k, c); }; });
     document.getElementById("bi-re").onclick = charger;
     document.getElementById("bi-soc").onchange = function () { F.soc = this.value; dessiner(); };
     document.getElementById("bi-xl").onclick = function () { excel(c); };
