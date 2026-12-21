@@ -216,9 +216,22 @@
     if (f && f.ttc != null) return { v: f.ttc, src: "facture", f: f };
     return { v: null, src: "" };
   }
+  // Nombre de lignes : corrigé à la main pour ce mois > lu sur la facture > texte de la fiche
+  function telOf(fiche, i, md) {
+    var k = fiche.id + ":" + i, a = amountOf(fiche, i, md), row = fiche.rows[i], f = a.f || (row.compte && md.factures[normC(row.compte)]);
+    if (md.tel && md.tel[k]) return { v: md.tel[k], src: "manuel" };
+    if (f && f.lignes) return { v: fmt(f.lignes) + (f.lignes > 1 ? " lignes" : " ligne"), src: "facture" };
+    return { v: fill(row.tel), src: "" };
+  }
   function totalOf(fiche, md) { return fiche.rows.reduce(function (s, r, i) { var a = amountOf(fiche, i, md).v; return s + (a ? Number(a) : 0); }, 0); }
 
   // ── Import des PDF ──
+  // MTN : l'« État récapitulatif » finit par une ligne « nombre de lignes · HT · … · TTC »
+  function lignesMtn(items, ttc) {
+    var n = items.map(function (s) { return String(s).replace(/[\u00a0\u202f]/g, " ").trim(); }).filter(Boolean), num = /^\d{1,3}( \d{3})*$/;
+    for (var i = 0; i + 5 < n.length; i++) if (n.slice(i, i + 6).every(function (x) { return num.test(x); }) && toInt(n[i + 5]) === ttc) return toInt(n[i]);
+    return null;
+  }
   async function readPdf(file) {
     pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
     var pdf = await pdfjsLib.getDocument({ data: await file.arrayBuffer() }).promise, t = "";
@@ -226,7 +239,11 @@
       var c = await (await pdf.getPage(p)).getTextContent();
       t += c.items.map(function (i) { return i.str; }).join(" ") + "\n";
     }
-    return t;
+    var r = parseInvoice(t);
+    if (r.operateur === "MTN" && r.ttc) for (p = 2; p <= Math.min(120, pdf.numPages) && !r.lignes; p++) {
+      r.lignes = lignesMtn((await (await pdf.getPage(p)).getTextContent()).items.map(function (i) { return i.str; }), r.ttc);
+    }
+    return r;
   }
   async function importFiles(files) {
     var mois = MONTH, known = {};
@@ -237,7 +254,7 @@
       if (!/\.pdf$/i.test(file.name)) { res.err = "Ce n'est pas un PDF"; IMPORT.push(res); continue; }
       res.encours = true; IMPORT.push(res); render();
       try {
-        var r = parseInvoice(await readPdf(file));
+        var r = await readPdf(file);
         Object.assign(res, r); res.encours = false;
         if (!r.compte || r.ttc == null) res.err = "Compte ou montant introuvable : saisis le montant à la main sur la fiche";
         else {
@@ -271,7 +288,9 @@
       var a = amountOf(f, i, md);
       n = f.liste.length ? n : n + 1;
       h += "<tr class=\"pt-amt\"><td class=\"c\">" + (f.liste.length ? "" : n) + "</td>" +
-        ["site", "type", "tel", "compte"].map(function (k) { return "<td" + ce + ' data-edit="row" data-f="' + f.id + '" data-i="' + i + '" data-k="' + k + '" data-raw="' + esc(r[k]) + '">' + esc(fill(r[k])) + "</td>"; }).join("") +
+        ["site", "type", "tel", "compte"].map(function (k) { var tl = k === "tel" ? telOf(f, i, md) : null;
+          if (tl && tl.src) return "<td" + ce + ' data-edit="tel" data-f="' + f.id + '" data-i="' + i + '"' + (editable ? ' title="' + (tl.src === "facture" ? "Lu sur la facture" : "Corrigé à la main pour ce mois ; videz la case pour revenir à la facture") + '"' : "") + ">" + esc(tl.v) + "</td>";
+          return "<td" + ce + ' data-edit="row" data-f="' + f.id + '" data-i="' + i + '" data-k="' + k + '" data-raw="' + esc(r[k]) + '">' + esc(fill(r[k])) + "</td>"; }).join("") +
         '<td class="num">' + (editable
           ? '<input class="pt-in" data-f="' + f.id + '" data-i="' + i + '" value="' + esc(a.src === "manuel" ? a.v : "") + '" placeholder="' + esc(a.src === "facture" ? fmt(a.v) : "à saisir") + '">' +
             (a.src === "facture" ? '<span class="pt-tag ok" title="' + esc(a.f.nom + (a.f.periode ? " · " + a.f.periode : "")) + '">facture</span>' + (a.f.p ? ' <button class="btn btn-dark btn-sm" data-voir="' + esc(a.f.p) + '">Voir</button>' : "") : a.src === "manuel" ? '<span class="pt-tag">saisi</span>' : '<span class="pt-tag warn">manquant</span>')
@@ -299,7 +318,7 @@
         var st = r.encours ? '<span class="pt-tag">lecture…</span>' : r.err ? '<span class="pt-tag warn">' + esc(r.err) + "</span>"
           : r.fiche ? '<span class="pt-tag ok">placée sur la fiche</span>' + (r.note ? '<span class="pt-tag warn">' + r.note + "</span>" : "")
           : '<span class="pt-tag warn">compte inconnu</span> <select data-add="' + esc(r.compte) + '"><option value="">Ajouter à la fiche…</option>' + CFG.map(function (f) { return '<option value="' + f.id + '">' + esc(fill(f.titre)) + "</option>"; }).join("") + "</select>";
-        return "<div><span class=\"pt-f\">" + esc(r.nom) + "</span><span>" + esc(r.operateur || "") + (r.compte ? " · compte " + esc(r.compte) : "") + (r.periode ? " · " + esc(r.periode) : "") + "</span><b>" + (r.ttc != null ? fmt(r.ttc) + " F" : "") + "</b>" + st + "</div>";
+        return "<div><span class=\"pt-f\">" + esc(r.nom) + "</span><span>" + esc(r.operateur || "") + (r.compte ? " · compte " + esc(r.compte) : "") + (r.periode ? " · " + esc(r.periode) : "") + (r.lignes ? " · " + fmt(r.lignes) + (r.lignes > 1 ? " lignes" : " ligne") : "") + "</span><b>" + (r.ttc != null ? fmt(r.ttc) + " F" : "") + "</b>" + st + "</div>";
       }).join("") + "</div>";
     }
     // Choix des fiches à imprimer
@@ -345,6 +364,10 @@
       el.onblur = function () {
         var f = findF(el.dataset.f), v = el.textContent.trim();
         if (el.dataset.raw != null && v === el.dataset.raw) { el.textContent = fill(v); return; }
+        if (el.dataset.edit === "tel") { // correction du mois seulement
+          var m = monthData(), k = f.id + ":" + el.dataset.i; if (v === telOf(f, +el.dataset.i, m).v) return;
+          m.tel = m.tel || {}; if (v) m.tel[k] = v; else delete m.tel[k]; saveMonth(m); render(); return;
+        }
         if (el.dataset.edit === "titre") f.titre = v;
         else if (el.dataset.edit === "liste") f.liste[+el.dataset.i][+el.dataset.k] = v;
         else f.rows[+el.dataset.i][el.dataset.k] = v;
@@ -364,7 +387,7 @@
         var f = findF(b.dataset.f);
         if (!confirm("Supprimer cette ligne de la fiche ?")) return;
         (b.dataset.del === "liste" ? f.liste : f.rows).splice(+b.dataset.i, 1);
-        if (b.dataset.del === "row") { var md = monthData(); md.manuel = {}; saveMonth(md); }
+        if (b.dataset.del === "row") { var md = monthData(); md.manuel = {}; md.tel = {}; saveMonth(md); }
         saveCfg(); render();
       };
     });
