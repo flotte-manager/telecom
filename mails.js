@@ -103,10 +103,10 @@
 
   // ── Demandes d'intégration / de réintégration ──
   function tel(n) { n = String(n || ""); return /^\d{10}$/.test(n) ? n.replace(/(\d\d)(?=\d)/g, "$1 ") : n; }
-  function isRe(r) {
+  function isRe(r, o) {
     if (/^demande de r[ée]int[ée]gration/i.test(r.motif || "")) return true;
     if (/^demande d.int[ée]gration/i.test(r.motif || "")) return false;
-    return typeof FACT_ARCH !== "undefined" && FACT_ARCH.has(String(r.msisdn || "").replace(/\D/g, "").slice(-9));
+    return o === op() && typeof FACT_ARCH !== "undefined" && FACT_ARCH.has(String(r.msisdn || "").replace(/\D/g, "").slice(-9));
   }
   function note(r) {
     var m = String(r.motif || "").replace(/^demande (d.int|de r[ée]int)[ée]gration\s*[–-]?\s*/i, "").trim();
@@ -120,8 +120,8 @@
       return (i + 1) + ". " + tel(r.msisdn) + (r.nom ? " – " + r.nom : "") + info.map(function (x) { return "\n    " + x; }).join("") + (n ? "\n    Précision : " + n : "");
     }).join("\n\n");
   }
-  function mailDemandes(rows) {
-    var re = rows.filter(isRe), neu = rows.filter(function (r) { return !isRe(r); }), o = op(), p = [];
+  function mailDemandes(rows, oper) {
+    var o = oper || op(), re = rows.filter(function (r) { return isRe(r, o); }), neu = rows.filter(function (r) { return !isRe(r, o); }), p = [];
     var nb = function (l) { return l.length + (l.length > 1 ? " numéros" : " numéro"); };
     if (neu.length) p.push("DEMANDE D'INTÉGRATION (" + nb(neu) + ")\n\n" + lines(neu));
     if (re.length) p.push("DEMANDE DE RÉINTÉGRATION (" + nb(re) + ")\n\n" + lines(re));

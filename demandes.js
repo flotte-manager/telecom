@@ -9,8 +9,8 @@
 
   function canEdit(req) { return req && (req.action === "AJOUT" || req.action === "DOTATION"); }
 
-  window.editRequestDotation = function (reqUid) {
-    var req = STATE.requests.find(function (r) { return r._uid === reqUid; });
+  window.editRequestDotation = function (reqUid, ctx) {
+    var req = ctx ? ctx.req : STATE.requests.find(function (r) { return r._uid === reqUid; });
     if (!canEdit(req)) return;
     var old = document.getElementById("dot-modal"); if (old) old.remove();
     var cur = parseInt(req.dotation, 10) || "";
@@ -51,9 +51,11 @@
       if (!chosen || chosen <= 0) { showToast("Choisissez une dotation", "warn"); return; }
       var before = parseInt(req.dotation, 10) || 0;
       if (chosen === before) { close(); return; }
+      if (ctx) req = Object.assign({}, req);   // autre opérateur : on n'affiche le changement qu'une fois enregistré
       req.dotation = String(chosen);
       var note = "Dotation modifiée par l'admin : " + fmtF(before) + " → " + fmtF(chosen);
       req.motif = (req.motif ? req.motif + " · " : "") + note;
+      if (ctx) { close(); ctx.save(req).then(function (r) { if (r) showToast("Dotation mise à jour : " + fmtF(chosen)); }); return; }
       saveAll();
       close();
       renderPending();

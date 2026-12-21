@@ -691,29 +691,27 @@
     </div>
 
     <!-- ── PENDING ── -->
-    <div id="view-pending" class="view">
+    <div id="view-pending" class="view no-relabel">
       <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:14px">
         <div style="font-weight:800;font-size:17px;color:var(--blue)" id="pending-title">🔔 Demandes RH en attente (0)</div>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
           <button class="btn btn-dark" style="color:var(--green);border-color:var(--green)44;font-size:12px" onclick="exportPendingExcel()">
             ⬇ Exporter en Excel
           </button>
-          <button class="btn btn-dark" style="color:var(--blue);border-color:var(--blue)44;font-size:12px" onclick="exportPendingEmail()">
-            📧 Préparer email MTN
-          </button>
+          <span id="dt-mails"></span>
         </div>
       </div>
       <!-- Tableau des demandes (vue admin) -->
       <div id="pending-table-view" style="display:none;margin-bottom:14px">
         <div class="tbl-wrap"><table id="pending-table-el"><thead><tr>
           <th><input type="checkbox" id="chk-all-pending" onchange="toggleAllPending(this.checked)"></th>
-          <th>MSISDN</th><th>NOM</th><th>FONCTION</th><th>DOTATION</th><th>SOCIÉTÉ</th><th>ZONE</th><th>MOTIF</th><th>DATE</th><th>RH</th>
+          <th>OPÉRATEUR</th><th>ACTION</th><th>MSISDN</th><th>NOM</th><th>FONCTION</th><th>DOTATION</th><th>SOCIÉTÉ</th><th>ZONE</th><th>MOTIF</th><th>DATE</th><th>RH</th>
         </tr></thead><tbody id="pending-table-body"></tbody></table></div>
         <div style="display:flex;gap:8px;margin-top:10px;align-items:center;flex-wrap:wrap">
           <span id="pending-sel-count" style="font-size:12px;color:var(--muted)">(0 sélectionné)</span>
           <div style="flex:1"></div>
           <button class="btn btn-dark btn-sm" style="color:var(--green);border-color:var(--green)44" onclick="approveSelectedPending()">✅ Approuver sélectionnés</button>
-          <button class="btn btn-dark btn-sm" style="color:var(--blue);border-color:var(--blue)44" onclick="exportSelectedPendingEmail()">📧 Préparer email MTN (sélection)</button>
+          <button class="btn btn-dark btn-sm" style="color:var(--blue);border-color:var(--blue)44" onclick="exportSelectedPendingEmail()">Préparer le mail (sélection)</button>
         </div>
       </div>
       <div style="display:flex;gap:8px;margin-bottom:12px">
@@ -5439,11 +5437,12 @@ try { document.getElementById("login-screen").style.display = "flex"; } catch(e)
 <script src="cloud-v3.js?v=10"></script>
 <script src="spaces.js?v=9"></script>
 <script src="operateur.js?v=2"></script>
-<script src="demandes.js?v=3"></script>
-<script src="mails.js?v=1"></script>
+<script src="demandes.js?v=4"></script>
+<script src="mails.js?v=2"></script>
 <script src="bilan.js?v=2"></script>
 <script src="courriers.js?v=1"></script>
 <script src="points.js?v=1"></script>
+<script src="demandes-toutes.js?v=1"></script>
 <script src="mobile.js?v=4"></script>
 </body>
 </html>

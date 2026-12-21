@@ -1,0 +1,197 @@
+// ════════════════════════════════════════════════════════════════
+//  Une seule page « Demandes » : MTN et Orange ensemble, avec
+//  l'opérateur affiché et un filtre. Chaque action va dans la base
+//  du bon opérateur, quel que soit l'onglet ouvert.
+//  • opérateur ouvert   : fonctions habituelles (STATE.requests)
+//  • l'autre opérateur  : lecture / écriture directe dans ses tables
+// ════════════════════════════════════════════════════════════════
+(function () {
+  var AUTRE = { MTN: [], Orange: [] }, FILTRE = "Tous", OPS = ["MTN", "Orange"], occupe = false;
+  function $(id) { return document.getElementById(id); }
+  function adm() { return STATE.auth && STATE.auth.role === "admin"; }
+  function other() { return OPERATEUR === "Orange" ? "MTN" : "Orange"; }
+  // Table exacte, sans la conversion automatique MTN → Orange
+  function table(op, t) { return Object.getPrototypeOf(SB).from.call(SB, (op === "Orange" ? "orange_" : "") + "flotte_" + t); }
+  function ok(r) { if (r && r.error) throw new Error(r.error.message); return r.data || []; }
+  function keyOf(op, r) { return op + ":" + r._uid; }
+  function all() {
+    var l = [];
+    OPS.forEach(function (op) { (op === OPERATEUR ? STATE.requests : AUTRE[op]).forEach(function (r) { l.push({ op: op, r: r, k: keyOf(op, r) }); }); });
+    return l;
+  }
+  function shown() { return all().filter(function (x) { return FILTRE === "Tous" || x.op === FILTRE; }); }
+  function get(k) { return all().find(function (x) { return x.k === k; }); }
+
+  async function charger() {
+    if (!adm() || occupe) return;
+    var op = other();
+    try {
+      var rows = ok(await table(op, "requests").select("*").order("uid", { ascending: true }).range(0, 999)).map(fromRow);
+      if (op !== other() || occupe) return;
+      var same = JSON.stringify(rows) === JSON.stringify(AUTRE[op]);
+      AUTRE[op] = rows;
+      if (!same) rafraichir();
+    } catch (e) { console.warn("demandes " + op, e); }
+  }
+  function rafraichir() { try { updateStats(); renderPending(); } catch (e) { console.warn(e); } }
+
+  // Compteur « Demandes (n) » : les deux opérateurs
+  var _stats = stats;
+  stats = function () { var s = _stats.apply(this, arguments); if (adm()) s.pending = all().length; return s; };
+
+  function css() {
+    if ($("dt-css")) return;
+    var s = document.createElement("style"); s.id = "dt-css";
+    s.textContent =
+      ".dt-op{display:inline-flex;align-items:center;gap:7px;font-weight:700;font-size:13px;color:var(--text);white-space:nowrap}" +
+      ".dt-op i{width:11px;height:11px;border-radius:50%;flex:none}.dt-op.MTN i{background:var(--mtn)}.dt-op.Orange i{background:var(--orange-op)}" +
+      "#view-pending .req-card.MTN{border-left:4px solid var(--mtn)}#view-pending .req-card.Orange{border-left:4px solid var(--orange-op)}" +
+      "#dt-filtre{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}#dt-filtre button{padding:9px 16px;border-radius:9px;border:1px solid var(--brd);background:var(--card-bg);color:var(--text);font:600 14px var(--font);cursor:pointer;display:inline-flex;gap:7px;align-items:center}" +
+      "#dt-filtre button[aria-pressed=true]{outline:2px solid var(--blue);outline-offset:-1px;font-weight:800}" +
+      "#view-pending .dt-act{display:flex;gap:8px;flex-wrap:wrap}#view-pending .dt-note{font-size:13px;color:var(--muted);margin-top:8px}" +
+      "#dt-mails{display:contents}";
+    document.head.appendChild(s);
+  }
+  function badge(op) { return '<span class="dt-op ' + op + '"><i></i>' + op + "</span>"; }
+
+  function entete() {
+    var l = all(), n = function (op) { return op === "Tous" ? l.length : l.filter(function (x) { return x.op === op; }).length; };
+    $("pending-title").textContent = "Demandes en attente (" + l.length + ")";
+    var f = $("dt-filtre");
+    if (!f) { f = document.createElement("div"); f.id = "dt-filtre"; var v = $("view-pending"); v.insertBefore(f, v.children[1]); }
+    f.innerHTML = ["Tous"].concat(OPS).map(function (op) {
+      return '<button type="button" data-op="' + op + '" aria-pressed="' + (op === FILTRE) + '">' + (op === "Tous" ? "Tous" : badge(op)) + " (" + n(op) + ")</button>";
+    }).join("");
+    f.querySelectorAll("button").forEach(function (b) { b.onclick = function () { FILTRE = b.dataset.op; renderPending(); }; });
+    // Un mail par opérateur ; Orange passe aussi par courrier
+    var m = $("dt-mails"), aj = shown().filter(function (x) { return x.r.action === "AJOUT"; });
+    m.innerHTML = OPS.map(function (op) {
+      var c = aj.filter(function (x) { return x.op === op; }).length;
+      return c ? '<button class="btn btn-dark" style="font-size:12px" data-mail="' + op + '">Mail ' + op + " (" + c + ")</button>" : "";
+    }).join("") + (aj.some(function (x) { return x.op === "Orange"; }) ? '<button class="btn btn-dark" style="font-size:12px" data-lettre="1">Courrier Orange</button>' : "");
+    m.querySelectorAll("[data-mail]").forEach(function (b) { b.onclick = function () { mail(aj.filter(function (x) { return x.op === b.dataset.mail; })); }; });
+    var lt = m.querySelector("[data-lettre]"); if (lt) lt.onclick = function () { FlotteSpaces.switchSpace("courriers"); };
+  }
+
+  var CLR = { AJOUT: "var(--green)", RETRAIT: "var(--red)", DOTATION: "var(--yellow)" }, LBL = { AJOUT: "Ajout", RETRAIT: "Retrait", DOTATION: "Dotation" };
+  function dot(r) { var d = parseInt(r.dotation, 10); return isNaN(d) ? "" : d.toLocaleString("fr-FR") + " FCFA"; }
+  function peutDot(r) { return r.action === "AJOUT" || r.action === "DOTATION"; }
+
+  var _rp = renderPending, _rpt = renderPendingTable;
+  renderPending = function () {
+    if (!adm()) return _rp.apply(this, arguments);
+    css(); entete();
+    var l = shown();
+    $("pending-list").innerHTML = l.map(function (x) {
+      var r = x.r, c = CLR[r.action] || "var(--blue)", att = r.status === "PENDING_FACTURE";
+      var fields = [["MSISDN", r.msisdn], ["Nom", r.nom], ["Fonction", r.fonction], ["Dotation", dot(r)], ["Société", r.societe], ["Zone", r.zone], ["IMSI", r.imsi]].filter(function (f) { return f[1]; });
+      return '<div class="req-card ' + x.op + '" data-k="' + esc(x.k) + '"><div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:8px;margin-bottom:8px">' +
+        '<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">' + badge(x.op) + '<span class="badge" style="color:' + c + ";border:1px solid " + c + '">' + esc(LBL[r.action] || r.action) + "</span>" +
+        '<span style="font-size:12px;color:var(--muted)">' + esc(r.date) + " · " + esc(r.rh_name) + (r.rh_company ? " (" + esc(r.rh_company) + ")" : "") + "</span></div>" +
+        '<div class="dt-act">' + (peutDot(r) ? '<button class="btn btn-dark btn-sm" data-a="dot">Dotation</button>' : "") +
+        '<button class="btn btn-green btn-sm" data-a="ok">' + (att ? "Forcer l'approbation" : "Approuver") + '</button><button class="btn btn-red btn-sm" data-a="non">Rejeter</button></div></div>' +
+        '<div class="req-fields">' + fields.map(function (f) { return '<div class="req-field"><div class="req-field-lbl">' + f[0] + '</div><div class="req-field-val">' + esc(f[1]) + "</div></div>"; }).join("") + "</div>" +
+        (r.motif ? '<div class="dt-note">' + esc(r.motif) + "</div>" : "") +
+        (att ? '<div class="dt-note">En attente de la facture ' + x.op + " : validée automatiquement à l'import de la facture.</div>" : "") + "</div>";
+    }).join("") || '<div class="empty"><div class="empty-icon">✅</div>Aucune demande en attente' + (FILTRE === "Tous" ? "" : " chez " + FILTRE) + "</div>";
+    $("pending-list").querySelectorAll("[data-a]").forEach(function (b) {
+      b.onclick = function () { var k = b.closest(".req-card").dataset.k; ({ ok: approuver, non: rejeter, dot: dotation })[b.dataset.a](k); };
+    });
+    if (PENDING_VIEW_MODE === "table") renderPendingTable();
+  };
+
+  renderPendingTable = function () {
+    if (!adm()) return _rpt.apply(this, arguments);
+    var tb = $("pending-table-body"); if (!tb) return;
+    var chk = new Set(Array.from(tb.querySelectorAll(".pending-chk:checked")).map(function (c) { return c.dataset.k; }));
+    tb.innerHTML = shown().map(function (x) {
+      var r = x.r;
+      return '<tr><td style="text-align:center"><input type="checkbox" class="pending-chk" data-k="' + esc(x.k) + '"' + (chk.has(x.k) ? " checked" : "") + ' onchange="updatePendingSelCount()"></td><td>' + badge(x.op) + "</td><td>" + esc(LBL[r.action] || r.action) +
+        '</td><td class="mono">' + esc(r.msisdn) + '</td><td style="font-weight:600">' + (esc(r.nom) || "—") + "</td><td>" + (esc(r.fonction) || "—") + "</td><td>" + (dot(r) || "—") +
+        (peutDot(r) ? ' <button class="dot-edit-sm" title="Modifier la dotation">✏️</button>' : "") + "</td><td>" + (esc(r.societe) || "—") + "</td><td>" + (esc(r.zone) || "—") +
+        '</td><td style="max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="' + esc(r.motif) + '">' + (esc(r.motif) || "—") + "</td><td>" + esc(r.date) + "</td><td>" + (esc(r.rh_name) || "—") + "</td></tr>";
+    }).join("") || '<tr><td colspan="12" style="text-align:center;padding:30px;color:var(--muted)">Aucune demande en attente</td></tr>';
+    tb.querySelectorAll(".dot-edit-sm").forEach(function (b) { b.onclick = function () { dotation(b.closest("tr").querySelector(".pending-chk").dataset.k); }; });
+    var a = $("chk-all-pending"); if (a) a.checked = false;
+    updatePendingSelCount();
+  };
+
+  // ── Actions ──
+  var _do = _doApproveRequest;
+  async function chezAutre(x, fn, msg) {
+    if (occupe) { showToast("Patientez, une action est en cours", "warn"); return false; }
+    occupe = true;
+    try {
+      // La demande existe-t-elle encore ? (un autre poste a pu la traiter)
+      var enCours = ok(await table(x.op, "requests").select("*").eq("uid", rowUid(x.r)));
+      if (!enCours.length) { showToast("Cette demande a déjà été traitée", "warn"); return false; }
+      await fn();
+      if (msg) showToast(msg);
+      return true;
+    } catch (e) { showToast("Action non enregistrée : " + e.message, "warn"); return false; }
+    finally { occupe = false; await charger(); rafraichir(); }
+  }
+  async function appliquer(x) {
+    var op = x.op, r = x.r, t = new Date().toISOString();
+    var ex = ok(await table(op, "records").select("*").eq("msisdn", r.msisdn));
+    if (r.action === "AJOUT" && !ex.length) {
+      var ids = ok(await table(op, "records").select("id").range(0, 4999)), max = ids.reduce(function (m, o) { return Math.max(m, parseInt(o.id, 10) || 0); }, 0);
+      ok(await table(op, "records").insert(Object.assign({ uid: String(uid()) }, { id: String(max + 1), msisdn: r.msisdn, nom: r.nom || "", fonction: r.fonction || "", dotation: String(r.dotation || ""), societe: r.societe || "", zone: r.zone || "", mtrl: "", imsi: r.imsi || "", remarques: "Demande RH: " + (r.rh_name || "") })));
+    } else if (r.action === "RETRAIT") ok(await table(op, "records").update({ remarques: "A RETIRER – approuvé", updated_at: t }).eq("msisdn", r.msisdn));
+    else if (r.action === "DOTATION") ok(await table(op, "records").update({ dotation: String(r.dotation || ""), updated_at: t }).eq("msisdn", r.msisdn));
+    ok(await table(op, "journal").insert({ uid: String(uid()), date: fmtNow(), type: r.action, msisdn: r.msisdn || "", nom: r.nom || "", fonction: r.fonction || "", dotation: String(r.dotation || ""), societe: r.societe || "", zone: r.zone || "", motif: (r.motif || "") + " (approuvé admin)", admin: STATE.auth.name }));
+    ok(await table(op, "requests").delete().eq("uid", rowUid(r)));
+  }
+  async function approuver(k) {
+    var x = get(k); if (!x) return;
+    if (x.op === OPERATEUR) return _do(x.r);
+    return chezAutre(x, function () { return appliquer(x); }, "Demande " + x.op + " approuvée");
+  }
+  var _rej = rejectRequest;
+  async function rejeter(k) {
+    var x = get(k); if (!x) return;
+    if (x.op === OPERATEUR) return _rej(x.r._uid);
+    return chezAutre(x, async function () { ok(await table(x.op, "requests").delete().eq("uid", rowUid(x.r))); }, "Demande " + x.op + " rejetée");
+  }
+  function dotation(k) {
+    var x = get(k); if (!x) return;
+    if (x.op === OPERATEUR) return editRequestDotation(x.r._uid);
+    editRequestDotation(x.r._uid, { req: x.r, save: function (r) {
+      return chezAutre(x, async function () { ok(await table(x.op, "requests").update({ dotation: r.dotation, motif: r.motif }).eq("uid", rowUid(r))); });
+    } });
+  }
+  function mail(l) {
+    if (!l.length) { showToast("Aucune demande d'ajout à envoyer", "warn"); return; }
+    if (l.some(function (x) { return x.op !== l[0].op; })) { showToast("Un mail par opérateur : choisissez MTN ou Orange", "warn"); return; }
+    buildAndShowPendingEmail(l.map(function (x) { return x.r; }), l[0].op);
+  }
+  function coches() { return Array.from(document.querySelectorAll(".pending-chk:checked")).map(function (c) { return get(c.dataset.k); }).filter(Boolean); }
+  approveSelectedPending = async function () {
+    var l = coches(), n = 0; if (!l.length) { showToast("Sélectionnez au moins une demande", "warn"); return; }
+    for (var i = 0; i < l.length; i++) if ((await approuver(l[i].k)) !== false) n++;
+    showToast(n + " demande(s) approuvée(s)" + (n < l.length ? " sur " + l.length : ""), n < l.length ? "warn" : "ok");
+  };
+  exportSelectedPendingEmail = function () { mail(coches().filter(function (x) { return x.r.action === "AJOUT"; })); };
+  exportPendingEmail = function () { mail(shown().filter(function (x) { return x.r.action === "AJOUT"; })); };
+  exportPendingExcel = function () {
+    var l = shown(); if (!l.length) { showToast("Aucune demande à exporter", "warn"); return; }
+    var ws = XLSX.utils.aoa_to_sheet([["N°", "OPÉRATEUR", "ACTION", "MSISDN", "NOM", "FONCTION", "DOTATION (FCFA)", "SOCIÉTÉ", "ZONE", "IMSI", "MOTIF", "DATE", "SOUMIS PAR", "STATUT"]].concat(l.map(function (x, i) {
+      var r = x.r; return [i + 1, x.op, r.action, r.msisdn, r.nom || "", r.fonction || "", parseInt(r.dotation, 10) || "", r.societe || "", r.zone || "", r.imsi || "", r.motif || "", r.date, r.rh_name || "", r.status === "PENDING_FACTURE" ? "En attente facture" : "En attente"];
+    })));
+    ws["!cols"] = [4, 11, 11, 14, 26, 26, 16, 18, 18, 20, 40, 17, 20, 20].map(function (w) { return { wch: w }; });
+    var wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, "Demandes");
+    XLSX.writeFile(wb, "Demandes_" + (FILTRE === "Tous" ? "MTN_Orange" : FILTRE) + "_" + new Date().toLocaleDateString("fr-FR").replace(/\//g, "-") + ".xlsx");
+  };
+
+  // ── Rester à jour ──
+  var _so = setOperateur;
+  window.setOperateur = setOperateur = function (op) {
+    if (op !== OPERATEUR) AUTRE[OPERATEUR] = STATE.requests.slice();
+    return Promise.resolve(_so.apply(this, arguments)).then(function (r) { charger(); return r; });
+  };
+  var _sa = startApp; startApp = function () { _sa.apply(this, arguments); charger(); };
+  var _sv = showView; showView = function (v) { _sv.apply(this, arguments); if (v === "pending") charger(); };
+  var _lo = logout; logout = function () { AUTRE = { MTN: [], Orange: [] }; FILTRE = "Tous"; return _lo.apply(this, arguments); };
+  setInterval(function () { if (!document.hidden) charger(); }, 30000);
+  document.addEventListener("visibilitychange", function () { if (!document.hidden) charger(); });
+})();
