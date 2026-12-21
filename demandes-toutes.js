@@ -65,15 +65,16 @@
     f.querySelectorAll("button").forEach(function (b) { b.onclick = function () { FILTRE = b.dataset.op; renderPending(); }; });
     // Un mail par opérateur ; Orange passe aussi par courrier
     var m = $("dt-mails"), aj = shown().filter(function (x) { return x.r.action === "AJOUT"; });
-    m.innerHTML = OPS.map(function (op) {
+    m.innerHTML = '<button class="btn btn-yellow" style="font-size:13px" data-remp="1">Remplacer une puce</button>' + OPS.map(function (op) {
       var c = aj.filter(function (x) { return x.op === op; }).length;
       return c ? '<button class="btn btn-dark" style="font-size:12px" data-mail="' + op + '">Mail ' + op + " (" + c + ")</button>" : "";
     }).join("") + (aj.some(function (x) { return x.op === "Orange"; }) ? '<button class="btn btn-dark" style="font-size:12px" data-lettre="1">Courrier Orange</button>' : "");
     m.querySelectorAll("[data-mail]").forEach(function (b) { b.onclick = function () { mail(aj.filter(function (x) { return x.op === b.dataset.mail; })); }; });
+    m.querySelector("[data-remp]").onclick = function () { Puces.remplacer(); };
     var lt = m.querySelector("[data-lettre]"); if (lt) lt.onclick = function () { FlotteSpaces.switchSpace("courriers"); };
   }
 
-  var CLR = { AJOUT: "var(--green)", RETRAIT: "var(--red)", DOTATION: "var(--yellow)" }, LBL = { AJOUT: "Ajout", RETRAIT: "Retrait", DOTATION: "Dotation" };
+  var CLR = { AJOUT: "var(--green)", RETRAIT: "var(--red)", DOTATION: "var(--yellow)", REMPLACEMENT: "var(--blue)" }, LBL = { AJOUT: "Ajout", RETRAIT: "Retrait", DOTATION: "Dotation", REMPLACEMENT: "Remplacement" };
   function dot(r) { var d = parseInt(r.dotation, 10); return isNaN(d) ? "" : d.toLocaleString("fr-FR") + " FCFA"; }
   function peutDot(r) { return r.action === "AJOUT" || r.action === "DOTATION"; }
 
@@ -84,12 +85,12 @@
     var l = shown();
     $("pending-list").innerHTML = l.map(function (x) {
       var r = x.r, c = CLR[r.action] || "var(--blue)", att = r.status === "PENDING_FACTURE";
-      var fields = [["MSISDN", r.msisdn], ["Nom", r.nom], ["Fonction", r.fonction], ["Dotation", dot(r)], ["Société", r.societe], ["Zone", r.zone], ["IMSI", r.imsi]].filter(function (f) { return f[1]; });
+      var fields = [["MSISDN", r.msisdn], ["Nom", r.nom], ["Fonction", r.fonction], ["Dotation", dot(r)], ["Société", r.societe], ["Zone", r.zone], [r.action === "REMPLACEMENT" ? "Nouvelle puce" : "IMSI", r.imsi]].filter(function (f) { return f[1]; });
       return '<div class="req-card ' + x.op + '" data-k="' + esc(x.k) + '"><div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:8px;margin-bottom:8px">' +
         '<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">' + badge(x.op) + '<span class="badge" style="color:' + c + ";border:1px solid " + c + '">' + esc(LBL[r.action] || r.action) + "</span>" +
         '<span style="font-size:12px;color:var(--muted)">' + esc(r.date) + " · " + esc(r.rh_name) + (r.rh_company ? " (" + esc(r.rh_company) + ")" : "") + "</span></div>" +
         '<div class="dt-act">' + (peutDot(r) ? '<button class="btn btn-dark btn-sm" data-a="dot">Dotation</button>' : "") +
-        '<button class="btn btn-green btn-sm" data-a="ok">' + (att ? "Forcer l'approbation" : "Approuver") + '</button><button class="btn btn-red btn-sm" data-a="non">Rejeter</button></div></div>' +
+        (r.action === "REMPLACEMENT" ? Puces.boutons(x) : '<button class="btn btn-green btn-sm" data-a="ok">' + (att ? "Forcer l'approbation" : "Approuver") + "</button>") + '<button class="btn btn-red btn-sm" data-a="non">' + (r.action === "REMPLACEMENT" ? "Annuler" : "Rejeter") + '</button></div></div>' +
         '<div class="req-fields">' + fields.map(function (f) { return '<div class="req-field"><div class="req-field-lbl">' + f[0] + '</div><div class="req-field-val">' + esc(f[1]) + "</div></div>"; }).join("") + "</div>" +
         (r.motif ? '<div class="dt-note">' + esc(r.motif) + "</div>" : "") +
         (att ? '<div class="dt-note">En attente de la facture ' + x.op + " : validée automatiquement à l'import de la facture.</div>" : "") + "</div>";
@@ -97,6 +98,7 @@
     $("pending-list").querySelectorAll("[data-a]").forEach(function (b) {
       b.onclick = function () { var k = b.closest(".req-card").dataset.k; ({ ok: approuver, non: rejeter, dot: dotation })[b.dataset.a](k); };
     });
+    $("pending-list").querySelectorAll("[data-pu]").forEach(function (b) { b.onclick = function () { Puces.clic(b.dataset.pu, get(b.closest(".req-card").dataset.k)); }; });
     if (PENDING_VIEW_MODE === "table") renderPendingTable();
   };
 
@@ -144,12 +146,14 @@
   }
   async function approuver(k) {
     var x = get(k); if (!x) return;
+    if (x.r.action === "REMPLACEMENT") return Puces.valider(x);
     if (x.op === OPERATEUR) return _do(x.r);
     return chezAutre(x, function () { return appliquer(x); }, "Demande " + x.op + " approuvée");
   }
   var _rej = rejectRequest;
   async function rejeter(k) {
     var x = get(k); if (!x) return;
+    if (x.r.action === "REMPLACEMENT") return Puces.annuler(x);
     if (x.op === OPERATEUR) return _rej(x.r._uid);
     return chezAutre(x, async function () { ok(await table(x.op, "requests").delete().eq("uid", rowUid(x.r))); }, "Demande " + x.op + " rejetée");
   }
@@ -182,6 +186,8 @@
     var wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, "Demandes");
     XLSX.writeFile(wb, "Demandes_" + (FILTRE === "Tous" ? "MTN_Orange" : FILTRE) + "_" + new Date().toLocaleDateString("fr-FR").replace(/\//g, "-") + ".xlsx");
   };
+
+  window.DemandesToutes = { recharger: async function () { await charger(); rafraichir(); } };
 
   // ── Rester à jour ──
   var _so = setOperateur;

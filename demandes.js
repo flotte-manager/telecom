@@ -175,7 +175,7 @@
   var picked = null;
   var esc3 = function (s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); };
   var digits = function (s) { return String(s || "").replace(/\D/g, ""); };
-  function choosing() { return STATE.rhAction === "RETRAIT" || STATE.rhAction === "DOTATION"; }
+  function choosing() { return STATE.rhAction === "RETRAIT" || STATE.rhAction === "DOTATION" || STATE.rhAction === "REMPLACEMENT"; }
 
   function setup() {
     var inp = document.getElementById("rh-msisdn");
@@ -242,7 +242,13 @@
       var r = picked && normMsisdn(picked.msisdn) === m ? picked : STATE.records.find(function (x) { return normMsisdn(x.msisdn) === m; });
       if (!r) { showToast("Choisissez un numéro dans la liste", "warn"); return; }
       var put = function (id, v) { var e = document.getElementById(id); if (e && !e.value.trim()) e.value = v || ""; };
-      put("rh-nom", r.nom); put("rh-fonction", r.fonction); put("rh-zone", r.zone); put("rh-imsi", r.imsi);
+      put("rh-nom", r.nom); put("rh-fonction", r.fonction); put("rh-zone", r.zone);
+      if (STATE.rhAction === "REMPLACEMENT") { // la nouvelle SIM sera choisie dans le stock ; la dotation ne change pas
+        document.getElementById("rh-imsi").value = "";
+        var d = document.getElementById("rh-dotation"), v = String(r.dotation || "");
+        if (![].some.call(d.options, function (o) { return o.value === v; })) d.add(new Option(v, v)); d.value = v;
+        var mo = document.getElementById("rh-motif"); if (!mo.value.trim()) mo.value = "Puce perdue";
+      } else put("rh-imsi", r.imsi);
       var s = document.getElementById("rh-societe");
       if (s && r.societe) { if (![].some.call(s.options, function (o) { return o.value === r.societe; })) s.add(new Option(r.societe, r.societe)); s.value = r.societe; }
     }

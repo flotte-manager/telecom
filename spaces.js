@@ -107,11 +107,12 @@ var SPACES = {
   orange_internet: { op: "Orange", label: "Internet & LS", table: "orange_internet", parser: "orange_internet", cols: ["numero", "titulaire", "formule", "site", "montant"], labels: { numero: "Login / N° ADSL", titulaire: "N° ou login associé" } },
   bilan:           { op: "Bilan", label: "Tableau de bord", custom: true, render: "renderBilan" },
   courriers:       { op: "Courriers", label: "Courriers", custom: true, render: "renderCourriers" },
+  puces:           { op: "Puces", label: "Puces vierges", custom: true, render: "renderPuces" },
   points:          { op: "Points", label: "Points mensuels", custom: true, render: "renderPoints" },
   orange_gps:      { op: "Orange", label: "SIM GPS", table: "orange_gps", parser: "orange", cols: ["numero", "titulaire", "site", "formule", "montant"], labels: { titulaire: "Véhicule / engin", site: "Site / chantier" } }
 };
-var ORDER = [["MTN", ["mtn_mobile", "mtn_internet"]], ["Orange", ["orange_mobile", "orange_internet", "orange_gps"]], ["Courriers", ["courriers"]], ["Points", ["points"]], ["Bilan", ["bilan"]]];
-var OP_COLOR = { MTN: "var(--mtn)", Orange: "var(--orange-op)", Points: "var(--blue)", Bilan: "var(--yellow)", Courriers: "var(--green)" };
+var ORDER = [["MTN", ["mtn_mobile", "mtn_internet"]], ["Orange", ["orange_mobile", "orange_internet", "orange_gps"]], ["Puces", ["puces"]], ["Courriers", ["courriers"]], ["Points", ["points"]], ["Bilan", ["bilan"]]];
+var OP_COLOR = { MTN: "var(--mtn)", Orange: "var(--orange-op)", Points: "var(--blue)", Bilan: "var(--yellow)", Courriers: "var(--green)", Puces: "var(--purple)" };
 var DATA = {};      // key -> {rows, loaded, loading}
 var UI = {};        // key -> {tab, q, soc, limit, cmp, cmpTab}
 var CUR = "mtn_mobile";
