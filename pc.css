@@ -3,7 +3,7 @@
    la liste occupe toute la largeur et le reste de la hauteur.
    ════════════════════════════════════════════════════════════ */
 @media (min-width:721px) {
-  /* En-tête : une ligne (logo · chiffres · compte), puis opérateur + onglets sur une ligne */
+  /* En-tête : une ligne (logo · chiffres · compte), puis les opérateurs, puis (3e ligne) les services et onglets de celui qu'on a choisi */
   #app-header, html.light #app-header { display:grid; grid-template-columns:auto 1fr; align-items:end; column-gap:24px; padding:0 20px !important; }
   #app-header > .header-top { grid-column:1 / -1; padding:8px 0 6px !important; gap:16px; flex-wrap:nowrap; }
   #app-header > #gs-banner { grid-column:1 / -1; }
@@ -21,15 +21,15 @@
   .user-info .btn[onclick="logout()"] { margin:0 !important; }
   #theme-toggle { padding:5px 10px !important; font-size:12px !important; }
 
-  #space-bar { grid-column:1; flex-direction:row !important; align-items:center; gap:10px !important; padding:0 0 8px !important; }
-  .op-row { gap:6px !important; }
+  #space-bar { display:contents !important; }
+  .op-row { grid-column:1 / -1; gap:6px !important; padding-bottom:7px; }
   .op-btn { min-width:0 !important; padding:5px 14px !important; font-size:13.5px !important; border-radius:8px !important; }
   .op-btn.active { padding:4px 13px !important; }
-  .op-subs { gap:4px !important; padding-left:10px; border-left:1px solid var(--brd); }
+  .op-subs { grid-column:1; gap:4px !important; padding-bottom:6px; flex-wrap:nowrap !important; }
   .sp-btn { padding:5px 12px !important; font-size:12.5px !important; }
   #nav-tabs { grid-column:2; align-self:end; }
-  #app-header:not(:has(#space-bar)) #nav-tabs { grid-column:1 / -1; }
-  #nav-tabs button, html.light #nav-tabs button { padding:9px 11px !important; font-size:13px !important; }
+  #app-header:not(:has(.op-subs)) #nav-tabs { grid-column:1 / -1; }
+  #nav-tabs button, html.light #nav-tabs button { padding:6px 11px 8px !important; font-size:13px !important; }
 
   /* Contenu pleine largeur */
   #main, #space-main { max-width:none !important; padding:12px 20px 16px !important; }
@@ -40,7 +40,7 @@
   .result-count { margin:0 2px 6px !important; }
 
   /* La liste prend toute la hauteur restante de l'écran */
-  #view-db .tbl-wrap-scroll { max-height:calc(100vh - 205px) !important; min-height:300px; }
+  #view-db .tbl-wrap-scroll { max-height:calc(100vh - 240px) !important; min-height:300px; }
   #main-table td { padding:6px 8px !important; }
   #main-table thead th { padding:8px !important; }
 }

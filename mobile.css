@@ -50,9 +50,9 @@
 
   /* ── Choix de l'opérateur et du service ─────────────── */
   #space-bar { padding:10px 14px 6px !important; gap:8px !important; }
-  .op-row { display:grid !important; grid-template-columns:1fr 1fr; gap:8px !important; }
-  .op-btn { min-width:0 !important; width:100%; padding:10px 8px !important; font-size:15px !important; border-radius:12px !important; }
-  .op-btn.active { padding:9px 7px !important; }
+  .op-row { display:grid !important; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px !important; }
+  .op-btn { min-width:0 !important; width:100%; padding:9px 4px !important; font-size:14px !important; border-radius:12px !important; }
+  .op-btn.active { padding:8px 3px !important; }
   .op-subs { display:flex !important; flex-wrap:nowrap !important; gap:6px !important; overflow-x:auto; scrollbar-width:none; }
   .op-subs::-webkit-scrollbar { display:none; }
   .sp-btn { flex:0 0 auto; white-space:nowrap; min-height:36px; border-radius:999px !important; padding:7px 14px !important; }
