@@ -350,7 +350,7 @@
     .import-modes { flex-direction: column; }
   }
 </style>
-<link rel="stylesheet" href="theme-pro.css?v=2">
+<link rel="stylesheet" href="theme-pro.css?v=3">
 <link rel="stylesheet" href="pc.css?v=4">
 <link rel="stylesheet" href="mobile.css?v=7">
 </head>
@@ -1949,7 +1949,7 @@ function renderTable() {
 
   document.getElementById("main-tbody").innerHTML = arr.map(rec => {
     const miss = hasMissing(rec);
-    const rowClass = miss ? "missing-row" : "";
+    const rowClass = (miss ? "missing-row" : "") + (isMissing(rec.dotation) ? " no-dotation" : "");
     const printBtn = `<button class="btn btn-dark btn-sm" onclick="openPrintFromRow(${rec._uid})" title="Imprimer la fiche" style="color:var(--blue)">🖨️</button>`;
     const actions = isAdmin
       ? `<td style="white-space:nowrap"><button class="btn btn-dark btn-sm" onclick="openEditModal(${rec._uid})" style="color:var(--yellow);margin-right:4px">✏️</button><button class="btn btn-dark btn-sm" onclick="deleteRow(${rec._uid})" style="color:var(--red);margin-right:4px">🗑️</button>${printBtn}</td>`
@@ -3344,7 +3344,7 @@ async function syncBaseAvecFacture() {
         rec.dotation = factureEntry.dotation;
         nbModifs++;
       }
-      if (factureEntry.nom && !rec.nom) rec.nom = factureEntry.nom;
+      // Le nom n'est jamais pris de la facture : c'est l'admin et les RH qui le gèrent.
       // Toujours mettre à jour date et montant facture
       rec.derniere_facture = dateFacture;
       rec.dernier_montant  = factureEntry.dotation || rec.dotation;
@@ -3365,7 +3365,7 @@ async function syncBaseAvecFacture() {
     var newRec = {
       _uid: uid(), id: nextId(),
       msisdn:   r.msisdn,
-      nom:      r.nom_facture || "",
+      nom:      "",
       fonction: "", dotation: r.dotation_facture || "",
       societe:  "", zone: "", mtrl: "", imsi: "", remarques: "",
       // Cycle de vie
@@ -3541,7 +3541,7 @@ function renderFacturePanel(tab) {
       const req = pendingMap.get(r.msisdn);
       return {
         ...r,
-        nom:      r.nom_facture || (req ? req.nom : "") || "",
+        nom:      (req ? req.nom : "") || "",
         fonction: req ? req.fonction : "",
         societe:  req ? req.societe  : "",
         zone:     req ? req.zone     : "",
@@ -5436,10 +5436,11 @@ try { applyTheme(); } catch(e) {}
 try { document.getElementById("login-screen").style.display = "flex"; } catch(e) {}
 </script>
 <div class="app-credit app-credit-main">© 2026 Serge ADON — Tous droits réservés</div>
-<script src="cloud-v3.js?v=9"></script>
-<script src="spaces.js?v=5"></script>
+<script src="cloud-v3.js?v=10"></script>
+<script src="spaces.js?v=6"></script>
 <script src="operateur.js?v=1"></script>
 <script src="demandes.js?v=3"></script>
+<script src="points.js?v=1"></script>
 <script src="mobile.js?v=4"></script>
 </body>
 </html>

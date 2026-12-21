@@ -1,0 +1,288 @@
+// ════════════════════════════════════════════════════════════════
+//  Points mensuels : fiches « budget » à faire signer par le DSI.
+//  On dépose les factures PDF du mois (MTN, Orange, Canal…) ;
+//  l'appli lit le n° de compte et le montant TTC de chaque facture,
+//  remplit les fiches et les imprime (ou « Enregistrer en PDF »).
+//  Réservé à l'administrateur. Données gardées sur ce poste.
+// ════════════════════════════════════════════════════════════════
+(function () {
+  var MOIS = ["JANVIER", "FÉVRIER", "MARS", "AVRIL", "MAI", "JUIN", "JUILLET", "AOÛT", "SEPTEMBRE", "OCTOBRE", "NOVEMBRE", "DÉCEMBRE"];
+
+  // ── Lecture d'une facture (texte des premières pages) ──
+  var NUM = "(\\d{1,3}(?: \\d{3})*)";
+  function toInt(s) { return parseInt(String(s || "").replace(/\D/g, ""), 10); }
+  function parseInvoice(raw) {
+    var t = String(raw || "").replace(/[\u00a0\u202f\u2009]/g, " ").replace(/\s+/g, " ");
+    var r = { operateur: "", compte: "", ttc: null, periode: "", lignes: null };
+    var m;
+    if (/mtn\.ci|Mobile Telephone Network/i.test(t)) {
+      r.operateur = "MTN";
+      m = t.match(/N° de compte client\s*:\s*(\d+)/i) || t.match(/Numéro de compte\s*:\s*(\d+)/i);
+      if (m) r.compte = m[1];
+      m = t.match(new RegExp("Montant TTC " + NUM + " Situation")) || t.match(new RegExp("Facture de la période " + NUM + " Solde"));
+      if (m) r.ttc = toInt(m[1]);
+      m = t.match(/Période de facturation\s*:\s*(\d\d\/\d\d\/\d{4}) au (\d\d\/\d\d\/\d{4})/i);
+      if (m) r.periode = m[1] + " au " + m[2];
+    } else if (/orange/i.test(t) && /Compte client/i.test(t)) {
+      r.operateur = "Orange";
+      m = t.match(/N° Compte client\s*:\s*([\d.]+)/i);
+      if (m) r.compte = m[1].replace(/\.+$/, "");
+      m = t.match(new RegExp("Total TTC \\(2\\) " + NUM)) || t.match(new RegExp("Montant de la facture " + NUM)) || t.match(new RegExp("Montant Facture de la période : " + NUM));
+      if (m) r.ttc = toInt(m[1]);
+      m = t.match(/Période de facturation\s*:\s*du (\d\d\/\d\d) au (\d\d\/\d\d\/\d{4})/i);
+      if (m) r.periode = m[1] + "/" + m[2].slice(-4) + " au " + m[2];
+      m = t.match(/\((\d[\d ]*) lignes\)/);
+      if (m) r.lignes = toInt(m[1]);
+    } else {
+      // Autre fournisseur (Canal…) : on tente les libellés courants.
+      r.operateur = /canal/i.test(t) ? "Canal" : "Autre";
+      m = t.match(/(?:N°|Numéro de)\s*(?:compte|client|abonné)[^:\d]{0,20}:?\s*([A-Z0-9.\-]{4,})/i);
+      if (m) r.compte = m[1].replace(/\.+$/, "");
+      m = t.match(new RegExp("(?:Total TTC|Montant TTC|Net à payer|Total à payer)[^\\d]{0,25}" + NUM, "i"));
+      if (m) r.ttc = toInt(m[1]);
+    }
+    return r;
+  }
+  if (typeof module !== "undefined") { module.exports = { parseInvoice: parseInvoice }; return; }
+
+  // ── Fiches par défaut (modèle des points de novembre 2026) ──
+  function defaults() {
+    return [
+      { id: "mtn", titre: "BUDGET FLOTTE MOBILE / INTERNET {MOIS} {AN} (FACTURES {MOIS_FACT})",
+        cols: ["SITE", "TYPE DE CONNEXION", "N°TEL ASSOCIÉ", "N°COMPTE", "MONTANT"], liste: [],
+        rows: [
+          { site: "FLOTTE MOBILE PRIVÉE MTN // PDG", type: "PUCE MOBILE", tel: "1 ligne", compte: "189576503" },
+          { site: "FLOTTE BOX / FIBRE MTN // CHANTIER / PK 22", type: "PUCE MOBILE", tel: "35 lignes", compte: "186780916" },
+          { site: "FLOTTE MOBILE GSM / 3G MTN", type: "PUCE MOBILE", tel: "1154 lignes", compte: "188041487" }
+        ] },
+      { id: "orange_mobile", titre: "BUDGET FLOTTE MOBILE / GPS ORANGE {MOIS} {AN} (FACTURES {MOIS_FACT})",
+        cols: ["DÉSIGNATION", "TYPE", "N°TEL ASSOCIÉ", "N°COMPTE", "TTC"], liste: [],
+        rows: [
+          { site: "FLOTTE MOBILE", type: "PUCE MOBILE", tel: "51 lignes", compte: "5.57012" },
+          { site: "FLOTTE SIM GPS (DATA TRACKING)", type: "PUCE MOBILE", tel: "2429 lignes", compte: "5.57012.128" }
+        ] },
+      { id: "orange_internet", titre: "BUDGET INTERNET ORANGE {MOIS} {AN}",
+        cols: ["SITE", "TYPE DE CONNEXION", "N°TEL ASSOCIÉ", "N°COMPTE", "MONTANT"],
+        liste: [
+          ["PDG | FIBRE APPARTEMENT COCODY", "2722317608"], ["PDG | FIBRE APPARTEMENT PLATEAU", "2720270486"],
+          ["PDG | FIBRE BUREAU SIÈGE 3ème étage", "2721537404"], ["PDG | FIBRE ASSINIE", "2721539078"],
+          ["PDG | FIBRE MAISON MAMAN", "2721390128"], ["PDG | FIBRE MAISON 1", "2721391909"],
+          ["PDG | FIBRE SIÈGE PLATEAU", "2720213131"], ["MARCORY | FIBRE BUREAU MEPROLIM ÉQUIPE NEW ERP", "2721523135"],
+          ["MARCORY | FIBRE SERVEUR SAGE", "2721537411"], ["MARCORY | FIBRE CELLULE DE CONTRÔLE ext", "2720244178"],
+          ["LSI ORANGE BACKUP", "LSIFO Backup 60M-379292"], ["BOX Internet WIMAX ASSINIE PDG", "2724346887"],
+          ["BOX Internet WIMAX ASSINIE PDG", "2721326026"], ["BOX Internet WIMAX ASSINIE PDG", "2721521769"],
+          ["MARCORY | FILIALE PORTEO COMMUNICATION", "2721591765"], ["MARCORY | FIBRE 1 SIÈGE PORTEO", "2721517199"],
+          ["MARCORY | FIBRE EX TRIGONE", "2721521769"], ["MARCORY | FIBRE AXE DÉCO", "2721724968"],
+          ["MARCORY | FIBRE SIÈGE PORTEO 2 (FTTH3)", "2721541850"], ["MARCORY | BACKUP BOX ORANGE (APPT PLATEAU)", "2724346887"],
+          ["BWOOD (PROVISOIREMENT POUR CE MOIS)", "2721326026"], ["BWOOD (PROVISOIREMENT POUR CE MOIS)", "2721326981"],
+          ["MARCORY | LIAISON DÉDIÉE SIÈGE PORTEO (back up) LSI", "SYTHD210153"], ["MARCORY | FIBRE SERVEUR COMPTA (FTTH4)", "2721597964"],
+          ["MARCORY | TÉLÉPHONIE", "2720213131"], ["PLATEAU | TÉLÉPHONIE", "2721540303"]
+        ],
+        rows: [
+          { site: "FTTH", type: "", tel: "", compte: "1.43491418" },
+          { site: "BOX", type: "", tel: "", compte: "" },
+          { site: "TÉLÉPHONE FIXE", type: "", tel: "", compte: "32155201" }
+        ] },
+      { id: "gva", titre: "BUDGET INTERNET GVA (CANAL BOX) {MOIS} {AN}",
+        cols: ["SITE", "TYPE DE CONNEXION", "N°TEL ASSOCIÉ", "N°COMPTE", "MONTANT"], liste: [],
+        rows: [ { site: "LSI CANAL BOX GVA {MOIS} {AN}", type: "LSI", tel: "1 ligne", compte: "1205787E" } ] }
+    ];
+  }
+
+  // ── Stockage local ──
+  function get(k, d) { try { var v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } }
+  function put(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
+  var CFG = get("points_cfg_v1", null) || defaults();
+  function saveCfg() { put("points_cfg_v1", CFG); }
+  function curMonth() { var d = new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0"); }
+  var MONTH = get("points_month", null) || curMonth();
+  function monthData() { return get("points_m_" + MONTH, { factures: {}, manuel: {} }); }
+  function saveMonth(d) { put("points_m_" + MONTH, d); }
+  var IMPORT = []; // résultats du dernier dépôt
+
+  function normC(c) { return String(c || "").toUpperCase().replace(/\s/g, "").replace(/\.+$/, ""); }
+  function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
+  function fmt(n) { return n == null || n === "" || isNaN(n) ? "" : Number(n).toLocaleString("fr-FR").replace(/[\u202f\u00a0]/g, " "); }
+  function labels() {
+    var p = MONTH.split("-"), y = +p[0], mo = +p[1] - 1, py = mo === 0 ? y - 1 : y, pm = mo === 0 ? 11 : mo - 1;
+    return { MOIS: MOIS[mo], AN: String(y), MOIS_FACT: MOIS[pm] + (py !== y ? " " + py : "") };
+  }
+  function fill(s) { var L = labels(); return String(s || "").replace(/\{(MOIS_FACT|MOIS|AN)\}/g, function (_, k) { return L[k]; }); }
+
+  // Montant d'une ligne : saisie manuelle > facture importée
+  function amountOf(fiche, i, md) {
+    var key = fiche.id + ":" + i, row = fiche.rows[i];
+    if (md.manuel[key] != null && md.manuel[key] !== "") return { v: md.manuel[key], src: "manuel" };
+    var f = row.compte && md.factures[normC(row.compte)];
+    if (f && f.ttc != null) return { v: f.ttc, src: "facture", f: f };
+    return { v: null, src: "" };
+  }
+  function totalOf(fiche, md) { return fiche.rows.reduce(function (s, r, i) { var a = amountOf(fiche, i, md).v; return s + (a ? Number(a) : 0); }, 0); }
+
+  // ── Import des PDF ──
+  async function readPdf(file) {
+    pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+    var pdf = await pdfjsLib.getDocument({ data: await file.arrayBuffer() }).promise, t = "";
+    for (var p = 1; p <= Math.min(3, pdf.numPages); p++) {
+      var c = await (await pdf.getPage(p)).getTextContent();
+      t += c.items.map(function (i) { return i.str; }).join(" ") + "\n";
+    }
+    return t;
+  }
+  async function importFiles(files) {
+    var md = monthData(), known = {};
+    CFG.forEach(function (f) { f.rows.forEach(function (r) { if (r.compte) known[normC(r.compte)] = f; }); });
+    IMPORT = [];
+    for (var i = 0; i < files.length; i++) {
+      var file = files[i], res = { nom: file.name };
+      if (!/\.pdf$/i.test(file.name)) { res.err = "Ce n'est pas un PDF"; IMPORT.push(res); continue; }
+      res.encours = true; IMPORT.push(res); render();
+      try {
+        var r = parseInvoice(await readPdf(file));
+        Object.assign(res, r); res.encours = false;
+        if (!r.compte || r.ttc == null) res.err = "Compte ou montant introuvable : saisis le montant à la main sur la fiche";
+        else {
+          md.factures[normC(r.compte)] = { ttc: r.ttc, periode: r.periode, nom: file.name, operateur: r.operateur, lignes: r.lignes };
+          res.fiche = known[normC(r.compte)] ? known[normC(r.compte)].id : "";
+        }
+      } catch (e) { res.encours = false; res.err = "Lecture impossible (" + (e.message || e) + ")"; }
+      saveMonth(md); render();
+    }
+  }
+
+  // ── Affichage ──
+  var ROOT = null;
+  function ficheHTML(f, md, editable) {
+    var tot = totalOf(f, md), n = 0, ce = editable ? ' contenteditable="true"' : "";
+    var h = '<div class="pt-titre"' + (editable ? ' data-edit="titre" data-f="' + f.id + '" data-raw="' + esc(f.titre) + '" contenteditable="true"' : "") + ">" + esc(fill(f.titre)) + "</div>";
+    h += '<table class="pt-tbl"><thead><tr><th>N°</th>' + f.cols.map(function (c) { return "<th>" + esc(c) + "</th>"; }).join("") + "</tr></thead><tbody>";
+    f.liste.forEach(function (l, i) {
+      n++;
+      h += "<tr><td class=\"c\">" + n + "</td><td" + ce + ' data-edit="liste" data-f="' + f.id + '" data-i="' + i + '" data-k="0">' + esc(fill(l[0])) + "</td><td></td><td" + ce + ' data-edit="liste" data-f="' + f.id + '" data-i="' + i + '" data-k="1">' + esc(l[1]) + "</td><td></td><td></td>" +
+        (editable ? '<td class="pt-x"><button data-del="liste" data-f="' + f.id + '" data-i="' + i + '" title="Supprimer">×</button></td>' : "") + "</tr>";
+    });
+    f.rows.forEach(function (r, i) {
+      var a = amountOf(f, i, md);
+      n = f.liste.length ? n : n + 1;
+      h += "<tr class=\"pt-amt\"><td class=\"c\">" + (f.liste.length ? "" : n) + "</td>" +
+        ["site", "type", "tel", "compte"].map(function (k) { return "<td" + ce + ' data-edit="row" data-f="' + f.id + '" data-i="' + i + '" data-k="' + k + '" data-raw="' + esc(r[k]) + '">' + esc(fill(r[k])) + "</td>"; }).join("") +
+        '<td class="num">' + (editable
+          ? '<input class="pt-in" data-f="' + f.id + '" data-i="' + i + '" value="' + esc(a.src === "manuel" ? a.v : "") + '" placeholder="' + esc(a.src === "facture" ? fmt(a.v) : "à saisir") + '">' +
+            (a.src === "facture" ? '<span class="pt-tag ok" title="' + esc(a.f.nom + (a.f.periode ? " · " + a.f.periode : "")) + '">facture</span>' : a.src === "manuel" ? '<span class="pt-tag">saisi</span>' : '<span class="pt-tag warn">manquant</span>')
+          : esc(fmt(a.v))) + "</td>" +
+        (editable ? '<td class="pt-x"><button data-del="row" data-f="' + f.id + '" data-i="' + i + '" title="Supprimer">×</button></td>' : "") + "</tr>";
+    });
+    h += '<tr class="pt-total"><td></td><td colspan="4">TOTAL</td><td class="num">' + fmt(tot) + "</td>" + (editable ? "<td></td>" : "") + "</tr></tbody></table>";
+    h += '<div class="pt-sign"><div>DIRECTION INFORMATIQUE</div><div>VALIDATION BUDGET</div></div>';
+    return h;
+  }
+
+  function render() {
+    if (!ROOT) return;
+    var md = monthData(), L = labels();
+    var nbF = Object.keys(md.factures).length;
+    var h = '<div class="sp-head"><div><div class="sp-title">Points mensuels</div><div class="sp-sub">Dépose les factures PDF du mois : les fiches se remplissent, il ne reste qu\'à imprimer et faire signer.</div></div>' +
+      '<div class="sp-kpis"><div class="sp-kpi"><b>' + nbF + '</b><span>Factures lues</span></div><div class="sp-kpi"><b>' + fmt(CFG.reduce(function (s, f) { return s + totalOf(f, md); }, 0)) + '</b><span>FCFA TTC · total</span></div></div></div>' +
+      '<div class="pt-bar"><label>Mois du point <input type="month" id="pt-month" value="' + MONTH + '"></label>' +
+      '<span class="pt-hint">Fiches de ' + L.MOIS.toLowerCase() + " " + L.AN + " (factures de " + L.MOIS_FACT.toLowerCase() + ")</span>" +
+      '<span style="flex:1"></span><button class="btn btn-yellow" id="pt-print-all">Imprimer les ' + CFG.length + " fiches</button></div>" +
+      '<label class="pt-drop" id="pt-drop"><input type="file" id="pt-files" accept="application/pdf,.pdf" multiple hidden>' +
+      "<b>Déposer les factures PDF ici</b><span>ou cliquer pour les choisir · MTN, Orange, Canal… plusieurs à la fois</span></label>";
+    if (IMPORT.length) {
+      h += '<div class="pt-imp">' + IMPORT.map(function (r) {
+        var st = r.encours ? '<span class="pt-tag">lecture…</span>' : r.err ? '<span class="pt-tag warn">' + esc(r.err) + "</span>"
+          : r.fiche ? '<span class="pt-tag ok">placée sur la fiche</span>'
+          : '<span class="pt-tag warn">compte inconnu</span> <select data-add="' + esc(r.compte) + '"><option value="">Ajouter à la fiche…</option>' + CFG.map(function (f) { return '<option value="' + f.id + '">' + esc(fill(f.titre)) + "</option>"; }).join("") + "</select>";
+        return "<div><span class=\"pt-f\">" + esc(r.nom) + "</span><span>" + esc(r.operateur || "") + (r.compte ? " · compte " + esc(r.compte) : "") + (r.periode ? " · " + esc(r.periode) : "") + "</span><b>" + (r.ttc != null ? fmt(r.ttc) + " F" : "") + "</b>" + st + "</div>";
+      }).join("") + "</div>";
+    }
+    h += CFG.map(function (f) {
+      return '<div class="pt-card" data-card="' + f.id + '">' + ficheHTML(f, md, true) +
+        '<div class="pt-actions"><button class="btn btn-dark btn-sm" data-addrow="' + f.id + '">+ Ligne avec montant</button>' +
+        (f.liste.length || f.id === "orange_internet" ? '<button class="btn btn-dark btn-sm" data-addliste="' + f.id + '">+ Site</button>' : "") +
+        '<span style="flex:1"></span><button class="btn btn-yellow btn-sm" data-print="' + f.id + '">Imprimer cette fiche</button></div></div>';
+    }).join("");
+    h += '<div class="pt-foot">Les montants viennent du « Montant TTC » de chaque facture. Tu peux corriger n\'importe quelle case (texte ou montant) en cliquant dessus. ' +
+      '<a href="#" id="pt-reset">Remettre les fiches d\'origine</a> · <a href="#" id="pt-clear">Vider les factures de ce mois</a></div>';
+    ROOT.innerHTML = '<div class="pt-wrap">' + h + "</div>";
+    bind();
+  }
+
+  function findF(id) { return CFG.find(function (f) { return f.id === id; }); }
+  function bind() {
+    var q = function (s) { return ROOT.querySelector(s); }, qa = function (s) { return ROOT.querySelectorAll(s); };
+    q("#pt-month").onchange = function () { if (this.value) { MONTH = this.value; put("points_month", MONTH); IMPORT = []; render(); } };
+    q("#pt-files").onchange = function () { importFiles(Array.from(this.files)); this.value = ""; };
+    var drop = q("#pt-drop");
+    drop.ondragover = function (e) { e.preventDefault(); drop.classList.add("over"); };
+    drop.ondragleave = function () { drop.classList.remove("over"); };
+    drop.ondrop = function (e) { e.preventDefault(); drop.classList.remove("over"); importFiles(Array.from(e.dataTransfer.files)); };
+    qa("[data-edit]").forEach(function (el) {
+      // En édition on montre le modèle ({MOIS}, {AN}…), à l'affichage le texte rempli.
+      el.onfocus = function () { if (el.dataset.raw != null && el.dataset.raw !== el.textContent) el.textContent = el.dataset.raw; };
+      el.onblur = function () {
+        var f = findF(el.dataset.f), v = el.textContent.trim();
+        if (el.dataset.raw != null && v === el.dataset.raw) { el.textContent = fill(v); return; }
+        if (el.dataset.edit === "titre") f.titre = v;
+        else if (el.dataset.edit === "liste") f.liste[+el.dataset.i][+el.dataset.k] = v;
+        else f.rows[+el.dataset.i][el.dataset.k] = v;
+        saveCfg(); render();
+      };
+      el.onkeydown = function (e) { if (e.key === "Enter") { e.preventDefault(); el.blur(); } };
+    });
+    qa(".pt-in").forEach(function (inp) {
+      inp.onchange = function () {
+        var md = monthData(), key = inp.dataset.f + ":" + inp.dataset.i, v = inp.value.replace(/\D/g, "");
+        if (v === "") delete md.manuel[key]; else md.manuel[key] = parseInt(v, 10);
+        saveMonth(md); render();
+      };
+    });
+    qa("[data-del]").forEach(function (b) {
+      b.onclick = function () {
+        var f = findF(b.dataset.f);
+        if (!confirm("Supprimer cette ligne de la fiche ?")) return;
+        (b.dataset.del === "liste" ? f.liste : f.rows).splice(+b.dataset.i, 1);
+        if (b.dataset.del === "row") { var md = monthData(); md.manuel = {}; saveMonth(md); }
+        saveCfg(); render();
+      };
+    });
+    qa("[data-addrow]").forEach(function (b) { b.onclick = function () { findF(b.dataset.addrow).rows.push({ site: "Nouvelle ligne", type: "", tel: "", compte: "" }); saveCfg(); render(); }; });
+    qa("[data-addliste]").forEach(function (b) { b.onclick = function () { findF(b.dataset.addliste).liste.push(["Nouveau site", ""]); saveCfg(); render(); }; });
+    qa("[data-add]").forEach(function (s) {
+      s.onchange = function () {
+        if (!s.value) return;
+        var r = IMPORT.find(function (x) { return x.compte === s.dataset.add; });
+        findF(s.value).rows.push({ site: (r && r.operateur ? r.operateur + " " : "") + "COMPTE " + s.dataset.add, type: "", tel: r && r.lignes ? r.lignes + " lignes" : "", compte: s.dataset.add });
+        if (r) r.fiche = s.value;
+        saveCfg(); render();
+      };
+    });
+    qa("[data-print]").forEach(function (b) { b.onclick = function () { printFiches([findF(b.dataset.print)]); }; });
+    q("#pt-print-all").onclick = function () { printFiches(CFG); };
+    q("#pt-reset").onclick = function (e) { e.preventDefault(); if (confirm("Remettre les 4 fiches comme à l'origine ? Tes modifications de lignes seront perdues (pas les factures importées).")) { CFG = defaults(); saveCfg(); render(); } };
+    q("#pt-clear").onclick = function (e) { e.preventDefault(); if (confirm("Effacer les factures et montants saisis pour ce mois ?")) { saveMonth({ factures: {}, manuel: {} }); IMPORT = []; render(); } };
+  }
+
+  // ── Impression ──
+  function printFiches(list) {
+    var md = monthData(), missing = [];
+    list.forEach(function (f) { f.rows.forEach(function (r, i) { if (amountOf(f, i, md).v == null) missing.push(fill(r.site)); }); });
+    if (missing.length && !confirm("Montant manquant pour : " + missing.join(", ") + ".\nImprimer quand même ?")) return;
+    var css = "@page{size:A4 landscape;margin:14mm}body{font-family:Arial,Helvetica,sans-serif;color:#000;margin:0}" +
+      ".pg{page-break-after:always}.pg:last-child{page-break-after:auto}" +
+      ".pt-titre{text-align:center;font-weight:700;font-size:16px;margin:4px 0 14px;text-decoration:underline}" +
+      ".pt-tbl{width:100%;border-collapse:collapse;font-size:12px}.pt-tbl th,.pt-tbl td{border:1px solid #000;padding:5px 7px;text-align:left}" +
+      ".pt-tbl th{background:#d9d9d9;font-weight:700}.pt-tbl td.c{text-align:center}.pt-tbl td.num{text-align:right;white-space:nowrap}" +
+      ".pt-total td{font-weight:700;background:#f2f2f2}.pt-total td.num{font-size:13px}" +
+      ".pt-sign{display:flex;justify-content:space-between;margin-top:26px}.pt-sign div{width:40%;border:1px solid #000;height:90px;padding:6px 8px;font-weight:700;font-size:12px;text-align:center}";
+    var body = list.map(function (f) { return '<div class="pg">' + ficheHTML(f, md, false) + "</div>"; }).join("");
+    var w = window.open("", "_blank");
+    if (!w) { alert("Autorise les fenêtres pop-up pour imprimer."); return; }
+    w.document.write("<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>Points " + esc(labels().MOIS.toLowerCase() + " " + labels().AN) + "</title><style>" + css + "</style></head><body>" + body + "</body></html>");
+    w.document.close();
+    setTimeout(function () { w.focus(); w.print(); }, 300);
+  }
+
+  window.renderPoints = function (root) { ROOT = root; render(); };
+  window.PointsParse = parseInvoice;
+})();

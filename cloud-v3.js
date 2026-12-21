@@ -614,7 +614,7 @@ syncBaseAvecFacture = async function () {
   if (retires && prompt("Attention : cela remet " + retires + " numéros retirés dans la base.\nTapez OUI pour confirmer.") !== "OUI") return;
   document.querySelectorAll(".new-chk").forEach(function (x) { x.checked = true; });
   var newRows = c.newNums.map(function (r) {
-    return { msisdn: r.msisdn, nom: r.nom_facture || "", fonction: "", dotation: r.dotation_facture || "", societe: "", zone: "", imsi: "", req_uid: null };
+    return { msisdn: r.msisdn, nom: "", fonction: "", dotation: r.dotation_facture || "", societe: "", zone: "", imsi: "", req_uid: null };
   });
   var dateF = new Date().toLocaleDateString("fr-FR");
   newRows.forEach(function (r) {

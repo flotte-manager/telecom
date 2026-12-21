@@ -105,10 +105,11 @@ var SPACES = {
   mtn_internet:    { op: "MTN", label: "Internet & LS", table: "mtn_internet", parser: "mtn", cols: ["numero", "titulaire", "formule", "site", "montant"], labels: { numero: "Ligne / identifiant", titulaire: "Abonné" } },
   orange_mobile:   { op: "Orange", label: "Flotte mobile", builtin: true, rh: true },
   orange_internet: { op: "Orange", label: "Internet & LS", table: "orange_internet", parser: "orange_internet", cols: ["numero", "titulaire", "formule", "site", "montant"], labels: { numero: "Login / N° ADSL", titulaire: "N° ou login associé" } },
+  points:          { op: "Points", label: "Points mensuels", custom: true },
   orange_gps:      { op: "Orange", label: "SIM GPS", table: "orange_gps", parser: "orange", cols: ["numero", "titulaire", "site", "formule", "montant"], labels: { titulaire: "Véhicule / engin", site: "Site / chantier" } }
 };
-var ORDER = [["MTN", ["mtn_mobile", "mtn_internet"]], ["Orange", ["orange_mobile", "orange_internet", "orange_gps"]]];
-var OP_COLOR = { MTN: "var(--mtn)", Orange: "var(--orange-op)" };
+var ORDER = [["MTN", ["mtn_mobile", "mtn_internet"]], ["Orange", ["orange_mobile", "orange_internet", "orange_gps"]], ["Points", ["points"]]];
+var OP_COLOR = { MTN: "var(--mtn)", Orange: "var(--orange-op)", Points: "var(--blue)" };
 var DATA = {};      // key -> {rows, loaded, loading}
 var UI = {};        // key -> {tab, q, soc, limit, cmp, cmpTab}
 var CUR = "mtn_mobile";
@@ -162,7 +163,8 @@ async function switchSpace(k) {
   document.getElementById("main").style.display = builtin ? "" : "none";
   var st = document.querySelector("#app-header .stats-bar"); if (st) st.style.display = builtin ? "" : "none";
   var sm = ensureMain(); sm.style.display = builtin ? "none" : "block";
-  if (!builtin) { if (!DATA[k] || !DATA[k].loaded) loadSpace(k); renderSpace(); }
+  if (SPACES[k].custom) { if (window.renderPoints) window.renderPoints(sm); }
+  else if (!builtin) { if (!DATA[k] || !DATA[k].loaded) loadSpace(k); renderSpace(); }
   else if (window.relabelOperateur) window.relabelOperateur();
   window.scrollTo(0, 0);
 }
@@ -226,7 +228,7 @@ function startSpaceRealtime() {
   if (_spCh || typeof SB === "undefined") return;
   _spCh = SB.channel("espaces-live");
   visibleSpaces().forEach(function (k) {
-    var sp = SPACES[k]; if (sp.builtin) return;
+    var sp = SPACES[k]; if (sp.builtin || sp.custom) return;
     _spCh.on("postgres_changes", { event: "*", schema: "public", table: sp.table }, function () {
       if (!DATA[k] || !DATA[k].loaded || DATA[k].busy) return;
       clearTimeout(_spTimers[k]); _spTimers[k] = setTimeout(function () { loadSpace(k); }, 900);
@@ -239,6 +241,7 @@ function startSpaceRealtime() {
 function ui(k) { return UI[k] = UI[k] || { tab: "lignes", q: "", soc: "ALL", limit: 200, cmpTab: "new" }; }
 function renderSpace() {
   var k = CUR, sp = SPACES[k]; if (sp.builtin) return;
+  if (sp.custom) { if (window.renderPoints) window.renderPoints(ensureMain()); return; }
   var sm = ensureMain(), d = DATA[k] || { rows: [] }, u = ui(k), admin = isAdmin();
   var total = d.rows.reduce(function (s, r) { return s + (parseInt(r.montant, 10) || 0); }, 0);
   var socs = {}; d.rows.forEach(function (r) { if (r.societe) socs[r.societe] = 1; });
