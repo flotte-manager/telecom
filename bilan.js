@@ -1,0 +1,210 @@
+// ════════════════════════════════════════════════════════════════
+//  Tableau de bord : chiffres, graphiques et derniers mouvements de
+//  toutes les flottes (MTN + Orange). Réservé à l'administrateur.
+//  Lecture seule : rien n'est modifié dans les bases.
+// ════════════════════════════════════════════════════════════════
+(function () {
+  var MOIS = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."];
+  var F = { op: "Tous", per: "12", mes: "n" }, D = null, busy = false, err = "", at = null, box = null;
+  var OPS = ["MTN", "Orange"];
+  var MV = [["ajout", "Ajouts", "var(--v1)"], ["retrait", "Retraits", "var(--v2)"], ["dot", "Dotations modifiées", "var(--v3)"]];
+
+  function h(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
+  function num(s) { return parseInt(String(s == null ? "" : s).replace(/[^\d]/g, ""), 10) || 0; }
+  function fr(n) { return Math.round(n).toLocaleString("fr-FR"); }
+  function court(n) { return n >= 1e6 ? (n / 1e6).toLocaleString("fr-FR", { maximumFractionDigits: 1 }) + " M" : n >= 1e4 ? fr(n / 1e3) + " k" : fr(n); }
+  function k9(m) { return String(m || "").replace(/\D/g, "").slice(-9); }
+  function quand(s) {
+    var m = String(s || "").match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\D+(\d{1,2}):(\d{2}))?/);
+    if (m) return new Date(+m[3], m[2] - 1, +m[1], +(m[4] || 0), +(m[5] || 0));
+    m = String(s || "").match(/^(\d{4})-(\d{2})-(\d{2})/);
+    return m ? new Date(+m[1], m[2] - 1, +m[3]) : null;
+  }
+  function cle(d) { return d.getFullYear() * 12 + d.getMonth(); }
+  function nomMois(k) { return MOIS[k % 12] + " " + Math.floor(k / 12); }
+  function societe(s) { return String(s || "").trim().toUpperCase() || "Sans société"; }
+
+  // Lecture directe des tables, sans passer par l'opérateur affiché
+  async function lire(t) {
+    var from = Object.getPrototypeOf(SB).from, all = [], i = 0;
+    for (;;) {
+      var r = await from.call(SB, t).select("*").order("uid", { ascending: true }).range(i, i + 999);
+      if (r.error) throw new Error(r.error.message);
+      all = all.concat(r.data || []);
+      if (!r.data || r.data.length < 1000) return all;
+      i += 1000;
+    }
+  }
+  async function charger() {
+    if (busy) return; busy = true; err = ""; dessiner();
+    try {
+      var T = ["flotte_records", "flotte_archives", "flotte_journal", "flotte_requests", "orange_flotte_records", "orange_flotte_archives", "orange_flotte_journal", "orange_flotte_requests", "mtn_internet", "orange_internet", "orange_gps"];
+      var R = await Promise.all(T.map(lire)), rec = [], dem = [], mv = [];
+      OPS.forEach(function (op, i) {
+        var o = i * 4;
+        R[o].forEach(function (r) { rec.push({ op: op, soc: societe(r.societe), dot: num(r.dotation), nom: String(r.nom || "").trim() }); });
+        R[o + 3].forEach(function (r) { dem.push({ op: op, action: r.action }); });
+        // Un numéro compte une seule fois par mois et par type de mouvement
+        // (le journal et les archives notent parfois le même retrait).
+        var vu = {};
+        var add = function (type, date, r) {
+          var d = quand(date), n = k9(r.msisdn); if (!d || n.length < 8) return;
+          var id = type + cle(d) + n; if (vu[id]) return; vu[id] = 1;
+          mv.push({ op: op, type: type, d: d, m: cle(d), num: r.msisdn, nom: r.nom || "", soc: societe(r.societe), dot: num(r.dotation), motif: r.motif || "" });
+        };
+        R[o + 1].forEach(function (r) { add("retrait", r.date_retrait, r); });
+        R[o + 2].forEach(function (r) {
+          var t = String(r.type || "").toUpperCase();
+          if (t === "AJOUT" || t === "REACTIVATION") add("ajout", r.date, r);
+          else if (t === "RETRAIT" || t === "RESILIATION") add("retrait", r.date, r);
+          else if (t === "DOTATION" || (t === "MODIFICATION" && /dotation/i.test(r.motif || ""))) add("dot", r.date, r);
+        });
+      });
+      mv.sort(function (a, b) { return b.d - a.d; });
+      var s = function (rows) { return { n: rows.length, m: rows.reduce(function (x, r) { return x + num(r.montant); }, 0) }; };
+      D = { rec: rec, dem: dem, mv: mv, serv: { mtn_internet: s(R[8]), orange_internet: s(R[9]), orange_gps: s(R[10]) } };
+      at = new Date();
+    } catch (e) { err = e.message || String(e); }
+    busy = false; dessiner();
+  }
+
+  // ── Calculs selon les filtres ──
+  function okOp(x) { return F.op === "Tous" || x.op === F.op; }
+  function calc() {
+    var now = cle(new Date()), mv = D.mv.filter(okOp), first = mv.length ? Math.min.apply(null, mv.map(function (x) { return x.m; })) : now;
+    var from = F.per === "1" ? now : F.per === "3" ? now - 2 : F.per === "an" ? now - (now % 12) : F.per === "12" ? now - 11 : first;
+    var rec = D.rec.filter(okOp); mv = mv.filter(function (x) { return x.m >= from && x.m <= now; });
+    var mois = [];
+    for (var k = Math.max(from, F.per === "tout" ? first : Math.min(first, now)); k <= now; k++) mois.push({ k: k, ajout: 0, retrait: 0, dot: 0 });
+    var idx = {}; mois.forEach(function (m) { idx[m.k] = m; });
+    var tot = { ajout: 0, retrait: 0, dot: 0, libere: 0 };
+    mv.forEach(function (x) { tot[x.type]++; if (x.type === "retrait") tot.libere += x.dot; if (idx[x.m]) idx[x.m][x.type]++; });
+    var soc = {};
+    rec.forEach(function (r) { var s = soc[r.soc] = soc[r.soc] || { nom: r.soc, n: { MTN: 0, Orange: 0 }, d: { MTN: 0, Orange: 0 } }; s.n[r.op]++; s.d[r.op] += r.dot; });
+    var tr = [["Sans dotation", 0, 0], ["Moins de 5 000", 1, 4999], ["5 000 à 9 999", 5000, 9999], ["10 000 à 19 999", 10000, 19999], ["20 000 à 29 999", 20000, 29999], ["30 000 et plus", 30000, Infinity]]
+      .map(function (t) { return { nom: t[0], n: rec.filter(function (r) { return r.dot >= t[1] && r.dot <= t[2]; }).length }; });
+    return { rec: rec, mv: mv, mois: mois, tot: tot, tr: tr,
+      dot: rec.reduce(function (s, r) { return s + r.dot; }, 0), sansNom: rec.filter(function (r) { return !r.nom; }).length,
+      dem: D.dem.filter(okOp).length, soc: Object.keys(soc).map(function (s) { return soc[s]; }) };
+  }
+
+  // ── Dessin ──
+  function pas(max) { var p = Math.pow(10, Math.floor(Math.log10(max / 4 || 1))), n = max / 4 / p; return Math.max(1, (n <= 1 ? 1 : n <= 2 ? 2 : n <= 5 ? 5 : 10) * p); }
+  function barre(x, y, w, ht) { // coins arrondis en haut seulement
+    var r = Math.min(4, w / 2, ht); return "M" + x + "," + (y + ht) + "V" + (y + r) + "Q" + x + "," + y + " " + (x + r) + "," + y + "H" + (x + w - r) + "Q" + (x + w) + "," + y + " " + (x + w) + "," + (y + r) + "V" + (y + ht) + "Z";
+  }
+  function gMois(c, W) {
+    if (!c.mv.length) return '<div class="bi-vide">Aucun mouvement sur cette période.</div>';
+    var H = 250, L = 40, B = 26, T = 18, iw = W - L - 4, ih = H - T - B, max = 0;
+    c.mois.forEach(function (m) { MV.forEach(function (t) { max = Math.max(max, m[t[0]]); }); });
+    var p = pas(max), top = Math.ceil(max / p) * p, y = function (v) { return T + ih - v / top * ih; }, band = iw / c.mois.length, bw = Math.max(3, Math.min(22, (band * .74 - 4) / 3)), s = "";
+    for (var v = 0; v <= top; v += p) s += '<line x1="' + L + '" x2="' + W + '" y1="' + y(v) + '" y2="' + y(v) + '" class="bi-grid"/><text x="' + (L - 8) + '" y="' + (y(v) + 4) + '" text-anchor="end">' + fr(v) + "</text>";
+    var saut = Math.ceil(c.mois.length / Math.max(1, Math.floor(iw / 64)));
+    c.mois.forEach(function (m, i) {
+      var x0 = L + band * i + (band - bw * 3 - 4) / 2;
+      MV.forEach(function (t, j) {
+        var n = m[t[0]]; if (!n) return; var x = x0 + j * (bw + 2), ht = Math.max(1, n / top * ih);
+        s += '<path d="' + barre(x, T + ih - ht, bw, ht) + '" fill="' + t[2] + '"/>';
+        if (bw >= 16 || n === max) s += '<text class="bi-val" x="' + (x + bw / 2) + '" y="' + (T + ih - ht - 5) + '" text-anchor="middle">' + fr(n) + "</text>";
+      });
+      if ((c.mois.length - 1 - i) % saut === 0) s += '<text x="' + (L + band * (i + .5)) + '" y="' + (H - 7) + '" text-anchor="middle">' + MOIS[m.k % 12] + (band > 90 || m.k % 12 === 0 ? " " + Math.floor(m.k / 12) : "") + "</text>";
+      s += '<rect class="bi-hit" tabindex="0" x="' + (L + band * i) + '" y="' + T + '" width="' + band + '" height="' + ih + '" data-tip="' + h("<b>" + nomMois(m.k) + "</b>" + MV.map(function (t) { return '<div><i style="background:' + t[2] + '"></i>' + t[1] + "<strong>" + fr(m[t[0]]) + "</strong></div>"; }).join("")) + '" aria-label="' + h(nomMois(m.k) + " : " + MV.map(function (t) { return t[1] + " " + m[t[0]]; }).join(", ")) + '"/>';
+    });
+    return '<svg viewBox="0 0 ' + W + " " + H + '" width="' + W + '" height="' + H + '" role="group" aria-label="Mouvements par mois">' + s + "</svg>";
+  }
+  function barresH(rows, max, unite) { // rows : {nom, parts:[[label,couleur,valeur]], total}
+    return '<div class="bi-hb">' + rows.map(function (r) {
+      return '<div class="bi-hr" tabindex="0" data-tip="' + h("<b>" + h(r.nom) + "</b>" + r.parts.map(function (p) { return '<div><i style="background:' + p[1] + '"></i>' + p[0] + "<strong>" + fr(p[2]) + unite + "</strong></div>"; }).join("")) + '"><span class="bi-hn">' + h(r.nom) + '</span><span class="bi-ht"><span class="bi-hf">' +
+        r.parts.filter(function (p) { return p[2] > 0; }).map(function (p) { return '<i style="width:' + (max ? p[2] / max * 100 : 0) + "%;background:" + p[1] + '"></i>'; }).join("") + '</span><em>' + court(r.total) + "</em></span></div>";
+    }).join("") + "</div>";
+  }
+  function gSoc(c) {
+    var k = F.mes, sum = function (s) { return s[k].MTN + s[k].Orange; }, l = c.soc.slice().sort(function (a, b) { return sum(b) - sum(a); });
+    if (!l.length) return '<div class="bi-vide">Aucun numéro.</div>';
+    if (l.length > 10) { var r = l.splice(9), o = { nom: "Autres (" + r.length + " sociétés)", n: { MTN: 0, Orange: 0 }, d: { MTN: 0, Orange: 0 } }; r.forEach(function (s) { OPS.forEach(function (p) { o.n[p] += s.n[p]; o.d[p] += s.d[p]; }); }); l.push(o); }
+    return barresH(l.map(function (s) { return { nom: s.nom, total: sum(s), parts: OPS.filter(function (o) { return F.op === "Tous" || F.op === o; }).map(function (o) { return [o, o === "MTN" ? "var(--v4)" : "var(--v5)", s[k][o]]; }) }; }), Math.max.apply(null, l.map(sum)), k === "d" ? " F" : "");
+  }
+  function leg(l) { return '<div class="bi-leg">' + l.map(function (x) { return '<span><i style="background:' + x[1] + '"></i>' + x[0] + "</span>"; }).join("") + "</div>"; }
+  function kpi(v, l, n) { return '<div class="bi-k"><span>' + l + "</span><b>" + v + "</b><small>" + (n || "&nbsp;") + "</small></div>"; }
+  function seg(nom, val, opts) { return '<div class="bi-seg" role="group" aria-label="' + nom + '">' + opts.map(function (o) { return '<button data-f="' + nom + '" data-v="' + o[0] + '" aria-pressed="' + (val === o[0]) + '">' + o[1] + "</button>"; }).join("") + "</div>"; }
+
+  function css() {
+    if (document.getElementById("bi-css")) return;
+    var s = document.createElement("style"); s.id = "bi-css";
+    s.textContent =
+      "html.light .bi{--v1:#257de0;--v2:#f47230;--v3:#00b894;--v4:#f2a600;--v5:#cc4a0a}.bi{--v1:#338ced;--v2:#e76624;--v3:#00a888;--v4:#bf8f14;--v5:#d2430d;color:var(--text)}" +
+      ".op-btn.op-bilan.active{border-color:var(--yellow);background:color-mix(in srgb,var(--yellow) 12%,var(--s1))}" +
+      ".bi-top{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px}.bi-top h2{margin:0 auto 0 0;font-size:20px;font-weight:700}.bi-top h2 small{display:block;font-size:12px;font-weight:400;color:var(--muted);margin-top:2px}" +
+      ".bi-seg{display:inline-flex;border:1px solid var(--brd);border-radius:9px;overflow:hidden;background:var(--s1)}.bi-seg button{border:0;background:none;color:var(--dim);font:500 13px var(--font);padding:8px 12px;cursor:pointer}.bi-seg button+button{border-left:1px solid var(--brd)}.bi-seg button[aria-pressed=true]{background:var(--accent-soft);color:var(--text);font-weight:600}" +
+      ".bi-ks{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:12px;margin-bottom:12px}.bi-k,.bi-c{background:var(--card-bg);border:1px solid var(--brd);border-radius:12px}.bi-k{padding:14px 16px;min-width:0}.bi-k span{font-size:13px;color:var(--muted);display:block}.bi-k b{display:block;font-size:26px;font-weight:700;margin:4px 0 2px;font-variant-numeric:normal;white-space:nowrap}.bi-k small{font-size:12px;color:var(--muted)}" +
+      ".bi-g{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}.bi-c{padding:16px 18px;min-width:0}.bi-c.w{grid-column:1/-1}.bi-ch{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px}.bi-ch h3{margin:0 auto 0 0;font-size:15px;font-weight:600}" +
+      ".bi svg{display:block;max-width:100%}.bi svg text{font:12px var(--font);fill:var(--muted);font-variant-numeric:tabular-nums}.bi svg .bi-val{fill:var(--text);font-weight:600}.bi-grid{stroke:var(--brd);stroke-width:1}.bi-hit{fill:transparent;outline:none}.bi-hit:hover,.bi-hit:focus-visible{fill:color-mix(in srgb,var(--text) 6%,transparent)}" +
+      ".bi-leg{display:flex;gap:14px;flex-wrap:wrap;font-size:13px;color:var(--dim)}.bi-leg i,.bi-tip i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px}" +
+      ".bi-hr{display:grid;grid-template-columns:minmax(90px,150px) 1fr;gap:12px;align-items:center;padding:5px 0;outline-offset:2px}.bi-hn{font-size:13px;color:var(--dim);overflow-wrap:anywhere;line-height:1.25}.bi-ht{display:flex;align-items:center;gap:8px;min-width:0}.bi-hf{display:flex;gap:2px;flex:1;height:18px;margin-right:0}.bi-hf i{height:18px;min-width:2px}.bi-hf i:last-child{border-radius:0 4px 4px 0}.bi-ht em{font:600 13px var(--font);font-variant-numeric:tabular-nums;flex:0 0 52px;text-align:right}.bi-hr:hover .bi-hf{opacity:.85}" +
+      ".bi-t{width:100%;border-collapse:collapse;font-size:13px}.bi-t th{text-align:left;color:var(--muted);font-weight:500;padding:7px 8px;border-bottom:1px solid var(--brd)}.bi-t td{padding:8px;border-bottom:1px solid var(--brd);vertical-align:top}.bi-t .n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}.bi-t tr:last-child td{border-bottom:0}.bi-sc{overflow-x:auto}" +
+      ".bi-vide{padding:36px 0;text-align:center;color:var(--muted)}.bi-note{font-size:12px;color:var(--muted);margin-top:10px;line-height:1.5}.bi details{margin-top:12px;font-size:13px}.bi summary{cursor:pointer;color:var(--dim)}" +
+      ".bi-tip{position:fixed;z-index:3000;pointer-events:none;background:var(--card-bg);color:var(--text);border:1px solid var(--brd);border-radius:10px;box-shadow:0 8px 24px var(--shadow);padding:9px 12px;font:13px var(--font);display:none;min-width:150px}.bi-tip div{display:flex;align-items:center;margin-top:4px}.bi-tip strong{margin-left:auto;padding-left:16px}" +
+      "@media(max-width:1180px){.bi-ks{grid-template-columns:repeat(3,minmax(0,1fr))}}" +
+      "@media(max-width:820px){.bi-g{grid-template-columns:minmax(0,1fr)}.bi-ks{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.bi-k{padding:12px}.bi-k b{font-size:21px}.bi-top h2{flex:1 1 100%}.bi-seg{max-width:100%;overflow-x:auto}.bi-seg button{padding:9px 10px;white-space:nowrap}.bi-c{padding:14px}.bi-hr{grid-template-columns:104px 1fr;gap:8px}}" +
+      "@media print{body.bi-print>*:not(#app-screen),body.bi-print #app-header,body.bi-print #main,body.bi-print .bi-act,body.bi-print .bi details,body.bi-print #m-fab{display:none!important}body.bi-print #space-main{padding:0!important}body.bi-print .bi-c,body.bi-print .bi-k{break-inside:avoid}body.bi-print .bi *{-webkit-print-color-adjust:exact;print-color-adjust:exact}@page{margin:12mm}}";
+    document.head.appendChild(s);
+  }
+
+  var TYPE = { ajout: "Ajout", retrait: "Retrait", dot: "Dotation" };
+  function dessiner() {
+    if (!box || !box.isConnected || box.style.display === "none" || !window.FlotteSpaces || FlotteSpaces.current() !== "bilan") return;
+    css();
+    if (!D) { box.innerHTML = '<div class="bi"><div class="bi-vide">' + (err ? "Chargement impossible : " + h(err) + '<br><br><button class="btn btn-dark" id="bi-re">Réessayer</button>' : "Chargement du tableau de bord…") + "</div></div>"; var b = document.getElementById("bi-re"); if (b) b.onclick = charger; return; }
+    var c = calc(), S = D.serv, per = { "1": "ce mois-ci", "3": "sur 3 mois", an: "cette année", "12": "sur 12 mois", tout: "depuis le début" }[F.per];
+    var mob = function (op) { var l = D.rec.filter(function (r) { return r.op === op; }); return { n: l.length, m: l.reduce(function (s, r) { return s + r.dot; }, 0) }; };
+    var serv = [["MTN", "Flotte mobile", mob("MTN")], ["MTN", "Internet et LS", S.mtn_internet], ["Orange", "Flotte mobile", mob("Orange")], ["Orange", "Internet et LS", S.orange_internet], ["Orange", "SIM GPS", S.orange_gps]].filter(function (s) { return F.op === "Tous" || s[0] === F.op; });
+    var trMax = Math.max.apply(null, c.tr.map(function (t) { return t.n; }));
+    box.innerHTML = '<div class="bi"><div class="bi-top"><h2>Tableau de bord<small>' + (busy ? "Actualisation…" : err ? "Actualisation impossible : " + h(err) : "Mis à jour à " + at.toTimeString().slice(0, 5)) + (F.op === "Tous" ? "" : " · " + F.op) + " · mouvements " + per + "</small></h2>" +
+      '<div class="bi-act" style="display:contents">' + seg("op", F.op, [["Tous", "Tous"], ["MTN", "MTN"], ["Orange", "Orange"]]) + seg("per", F.per, [["1", "Ce mois"], ["3", "3 mois"], ["an", "Cette année"], ["12", "12 mois"], ["tout", "Tout"]]) +
+      '<button class="btn btn-dark" id="bi-re">Actualiser</button><button class="btn btn-dark" id="bi-xl">Excel</button><button class="btn btn-dark" id="bi-pdf">Imprimer / PDF</button></div></div>' +
+      '<div class="bi-ks">' + kpi(fr(c.rec.length), "Numéros actifs", c.sansNom ? fr(c.sansNom) + " sans nom" : "tous identifiés") + kpi(court(c.dot) + " F", "Dotation par mois", fr(c.dot) + " F") +
+      kpi(fr(c.tot.ajout), "Ajouts", per) + kpi(fr(c.tot.retrait), "Retraits", per) + kpi(court(c.tot.libere) + " F", "Dotation des retirés", "par mois, " + per) + kpi(fr(c.dem), "Demandes en attente", "à traiter") + "</div>" +
+      '<div class="bi-g"><div class="bi-c w"><div class="bi-ch"><h3>Mouvements par mois</h3>' + leg(MV.map(function (t) { return [t[1], t[2]]; })) + '</div><div id="bi-m"></div>' +
+      '<div class="bi-note">Les ajouts comprennent les numéros chargés dans la base lors de l\'import des factures. Un numéro compte une seule fois par mois.</div>' +
+      '<details><summary>Voir les chiffres</summary><div class="bi-sc"><table class="bi-t"><tr><th>Mois</th>' + MV.map(function (t) { return '<th class="n">' + t[1] + "</th>"; }).join("") + "</tr>" + c.mois.slice().reverse().map(function (m) { return "<tr><td>" + nomMois(m.k) + "</td>" + MV.map(function (t) { return '<td class="n">' + fr(m[t[0]]) + "</td>"; }).join("") + "</tr>"; }).join("") + "</table></div></details></div>" +
+      '<div class="bi-c"><div class="bi-ch"><h3>Par société</h3>' + (F.op === "Tous" ? leg([["MTN", "var(--v4)"], ["Orange", "var(--v5)"]]) : "") + '<span class="bi-act">' + seg("mes", F.mes, [["n", "Numéros"], ["d", "Dotation"]]) + "</span></div>" + gSoc(c) + "</div>" +
+      '<div class="bi-c"><div class="bi-ch"><h3>Numéros par niveau de dotation</h3></div>' + barresH(c.tr.map(function (t) { return { nom: t.nom, total: t.n, parts: [["Numéros", "var(--v1)", t.n]] }; }), trMax, "") + '<div class="bi-note">En FCFA par mois.</div></div>' +
+      '<div class="bi-c"><div class="bi-ch"><h3>Toutes les lignes</h3></div><div class="bi-sc"><table class="bi-t"><tr><th>Service</th><th class="n">Lignes</th><th class="n">FCFA par mois</th></tr>' + serv.map(function (s) { return "<tr><td>" + s[0] + " · " + s[1] + '</td><td class="n">' + fr(s[2].n) + '</td><td class="n">' + (s[2].n ? fr(s[2].m) : "—") + "</td></tr>"; }).join("") +
+      '<tr><td><b>Total</b></td><td class="n"><b>' + fr(serv.reduce(function (a, s) { return a + s[2].n; }, 0)) + '</b></td><td class="n"><b>' + fr(serv.reduce(function (a, s) { return a + s[2].m; }, 0)) + '</b></td></tr></table></div><div class="bi-note">Flottes mobiles : dotations enregistrées dans la base. Internet et GPS : montants hors taxes.</div></div>' +
+      '<div class="bi-c"><div class="bi-ch"><h3>Derniers mouvements</h3></div>' + (c.mv.length ? '<div class="bi-sc"><table class="bi-t"><tr><th>Date</th><th>Mouvement</th><th>Numéro</th><th class="n">Dotation</th></tr>' + c.mv.slice(0, 8).map(function (x) {
+        return '<tr><td style="white-space:nowrap">' + x.d.toLocaleDateString("fr-FR", { day: "2-digit", month: "2-digit" }) + "</td><td>" + TYPE[x.type] + " " + x.op + "</td><td>" + h(x.num) + (x.nom ? '<br><span style="color:var(--muted)">' + h(x.nom) + "</span>" : "") + '</td><td class="n">' + (x.dot ? fr(x.dot) : "—") + "</td></tr>"; }).join("") + "</table></div>" : '<div class="bi-vide">Aucun mouvement sur cette période.</div>') + "</div></div></div>";
+    var g = document.getElementById("bi-m"); g.innerHTML = gMois(c, Math.max(280, g.clientWidth));
+    box.querySelectorAll("[data-f]").forEach(function (b) { b.onclick = function () { F[b.dataset.f] = b.dataset.v; dessiner(); }; });
+    document.getElementById("bi-re").onclick = charger;
+    document.getElementById("bi-xl").onclick = function () { excel(c); };
+    document.getElementById("bi-pdf").onclick = imprimer;
+    box.querySelectorAll("[data-tip]").forEach(function (e) {
+      e.addEventListener("pointermove", function (ev) { tip(e.dataset.tip, ev.clientX, ev.clientY); });
+      e.addEventListener("pointerleave", cache); e.addEventListener("blur", cache);
+      e.addEventListener("focus", function () { var r = e.getBoundingClientRect(); tip(e.dataset.tip, r.left + r.width / 2, r.top + 20); });
+    });
+  }
+  function tip(html, x, y) {
+    var t = document.getElementById("bi-tip"); if (!t) { t = document.createElement("div"); t.id = "bi-tip"; t.className = "bi-tip no-relabel"; document.body.appendChild(t); }
+    t.className = "bi bi-tip no-relabel"; t.innerHTML = html; t.style.display = "block";
+    t.style.left = Math.max(8, Math.min(x + 14, innerWidth - t.offsetWidth - 8)) + "px"; t.style.top = Math.max(8, Math.min(y + 14, innerHeight - t.offsetHeight - 8)) + "px";
+  }
+  function cache() { var t = document.getElementById("bi-tip"); if (t) t.style.display = "none"; }
+  function imprimer() {
+    cache(); document.body.classList.add("bi-print");
+    var g = document.getElementById("bi-m"); g.innerHTML = gMois(calc(), 680);
+    var fin = function () { window.removeEventListener("afterprint", fin); document.body.classList.remove("bi-print"); dessiner(); };
+    window.addEventListener("afterprint", fin); setTimeout(function () { window.print(); }, 60);
+  }
+  function excel(c) {
+    var wb = XLSX.utils.book_new(), f = function (nom, a) { XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(a), nom); };
+    f("Mouvements par mois", [["Mois"].concat(MV.map(function (t) { return t[1]; }))].concat(c.mois.map(function (m) { return [nomMois(m.k), m.ajout, m.retrait, m.dot]; })));
+    f("Par société", [["Société", "Numéros MTN", "Numéros Orange", "Dotation MTN", "Dotation Orange"]].concat(c.soc.map(function (s) { return [s.nom, s.n.MTN, s.n.Orange, s.d.MTN, s.d.Orange]; })));
+    f("Détail des mouvements", [["Date", "Opérateur", "Mouvement", "Numéro", "Nom", "Société", "Dotation", "Motif"]].concat(c.mv.map(function (x) { return [x.d.toLocaleDateString("fr-FR"), x.op, TYPE[x.type], x.num, x.nom, x.soc, x.dot || "", x.motif]; })));
+    XLSX.writeFile(wb, "Tableau_de_bord_" + new Date().toISOString().slice(0, 10) + ".xlsx");
+  }
+
+  window.renderBilan = function (el) { box = el; dessiner(); charger(); };
+  window.oublierBilan = function () { D = null; at = null; };
+  var t; window.addEventListener("resize", function () { clearTimeout(t); t = setTimeout(function () { if (D && !document.body.classList.contains("bi-print")) dessiner(); }, 200); });
+})();

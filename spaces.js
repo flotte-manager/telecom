@@ -105,11 +105,12 @@ var SPACES = {
   mtn_internet:    { op: "MTN", label: "Internet & LS", table: "mtn_internet", parser: "mtn", cols: ["numero", "titulaire", "formule", "site", "montant"], labels: { numero: "Ligne / identifiant", titulaire: "Abonné" } },
   orange_mobile:   { op: "Orange", label: "Flotte mobile", builtin: true, rh: true },
   orange_internet: { op: "Orange", label: "Internet & LS", table: "orange_internet", parser: "orange_internet", cols: ["numero", "titulaire", "formule", "site", "montant"], labels: { numero: "Login / N° ADSL", titulaire: "N° ou login associé" } },
-  points:          { op: "Points", label: "Points mensuels", custom: true },
+  bilan:           { op: "Bilan", label: "Tableau de bord", custom: true, render: "renderBilan" },
+  points:          { op: "Points", label: "Points mensuels", custom: true, render: "renderPoints" },
   orange_gps:      { op: "Orange", label: "SIM GPS", table: "orange_gps", parser: "orange", cols: ["numero", "titulaire", "site", "formule", "montant"], labels: { titulaire: "Véhicule / engin", site: "Site / chantier" } }
 };
-var ORDER = [["MTN", ["mtn_mobile", "mtn_internet"]], ["Orange", ["orange_mobile", "orange_internet", "orange_gps"]], ["Points", ["points"]]];
-var OP_COLOR = { MTN: "var(--mtn)", Orange: "var(--orange-op)", Points: "var(--blue)" };
+var ORDER = [["MTN", ["mtn_mobile", "mtn_internet"]], ["Orange", ["orange_mobile", "orange_internet", "orange_gps"]], ["Points", ["points"]], ["Bilan", ["bilan"]]];
+var OP_COLOR = { MTN: "var(--mtn)", Orange: "var(--orange-op)", Points: "var(--blue)", Bilan: "var(--yellow)" };
 var DATA = {};      // key -> {rows, loaded, loading}
 var UI = {};        // key -> {tab, q, soc, limit, cmp, cmpTab}
 var CUR = "mtn_mobile";
@@ -163,7 +164,7 @@ async function switchSpace(k) {
   document.getElementById("main").style.display = builtin ? "" : "none";
   var st = document.querySelector("#app-header .stats-bar"); if (st) st.style.display = builtin ? "" : "none";
   var sm = ensureMain(); sm.style.display = builtin ? "none" : "block";
-  if (SPACES[k].custom) { if (window.renderPoints) window.renderPoints(sm); }
+  if (SPACES[k].custom) { var rf = window[SPACES[k].render]; if (rf) rf(sm); }
   else if (!builtin) { if (!DATA[k] || !DATA[k].loaded) loadSpace(k); renderSpace(); }
   else if (window.relabelOperateur) window.relabelOperateur();
   window.scrollTo(0, 0);
@@ -241,7 +242,7 @@ function startSpaceRealtime() {
 function ui(k) { return UI[k] = UI[k] || { tab: "lignes", q: "", soc: "ALL", limit: 200, cmpTab: "new" }; }
 function renderSpace() {
   var k = CUR, sp = SPACES[k]; if (sp.builtin) return;
-  if (sp.custom) { if (window.renderPoints) window.renderPoints(ensureMain()); return; }
+  if (sp.custom) { var rf = window[sp.render]; if (rf) rf(ensureMain()); return; }
   var sm = ensureMain(), d = DATA[k] || { rows: [] }, u = ui(k), admin = isAdmin();
   var total = d.rows.reduce(function (s, r) { return s + (parseInt(r.montant, 10) || 0); }, 0);
   var socs = {}; d.rows.forEach(function (r) { if (r.societe) socs[r.societe] = 1; });
@@ -482,20 +483,8 @@ function mailEcarts(k) {
   };
 }
 function openMailEcarts(k) {
-  var m = mailEcarts(k), box = document.getElementById("sp-mail");
-  box.innerHTML = '<div class="card" style="margin:12px 0"><div class="card-title">Mail à l\'opérateur</div>' +
-    '<label class="sp-note">Destinataire <input id="sp-mail-to" value="' + esc2(m.to) + '" style="width:100%;margin-top:4px"></label>' +
-    '<label class="sp-note">Objet <input id="sp-mail-sub" value="' + esc2(m.subject) + '" style="width:100%;margin-top:4px"></label>' +
-    '<textarea id="sp-mail-body" style="width:100%;min-height:260px;margin-top:6px;font:13px var(--font)">' + esc2(m.body) + "</textarea>" +
-    '<div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap"><button class="btn btn-yellow" id="sp-mail-ol">Envoyer avec Outlook</button><button class="btn btn-dark" id="sp-mail-cp">Copier le message</button></div></div>';
-  document.getElementById("sp-mail-ol").onclick = function () {
-    window.open("https://outlook.office.com/mail/deeplink/compose?to=" + encodeURIComponent(document.getElementById("sp-mail-to").value) +
-      "&subject=" + encodeURIComponent(document.getElementById("sp-mail-sub").value) + "&body=" + encodeURIComponent(document.getElementById("sp-mail-body").value), "_blank");
-  };
-  document.getElementById("sp-mail-cp").onclick = function () {
-    navigator.clipboard.writeText(document.getElementById("sp-mail-body").value).then(function () { showToast("Message copié"); });
-  };
-  box.scrollIntoView({ behavior: "smooth" });
+  var m = mailEcarts(k); m.op = SPACES[k].op;
+  window.apercuMail(m);
 }
 
 function renderCompare(k) {
@@ -505,7 +494,7 @@ function renderCompare(k) {
   var actions = { new: "Ajouter à la base", gone: "Retirer (archiver)", diff: "Prendre le montant de la facture" };
   var nbEcarts = res.new.length + res.gone.length + res.diff.length;
   box.innerHTML = (nbEcarts ? '<div class="sp-toolbar"><span class="sp-note" style="margin:0">' + nbEcarts + ' écart(s) entre la base et la facture</span><span style="flex:1"></span><button class="btn btn-dark" id="sp-mail-btn">Préparer le mail à ' + sp.op + "</button></div>" : "") +
-    '<div id="sp-mail"></div><div class="sp-cmp-cards">' + cards.map(function (c) {
+    '<div class="sp-cmp-cards">' + cards.map(function (c) {
     return '<button class="sp-cmp-card' + (u.cmpTab === c[0] ? " active" : "") + '" data-c="' + c[0] + '"><b style="color:' + c[3] + '">' + res[c[0]].length + "</b><span>" + c[1] + (c[2] ? "<br>" + c[2] : "") + "</span></button>";
   }).join("") + "</div>" +
     (u.cmpTab === "gone" ? '<div class="sp-note">Ces lignes restent dans la base tant que vous ne les retirez pas. Retirées, elles sont conservées dans les archives.</div>' : "") +
@@ -581,11 +570,12 @@ startApp = function () {
 var _origLogout = logout;
 logout = async function () {
   if (_spCh) { try { SB.removeChannel(_spCh); } catch (e) {} _spCh = null; }
+  if (window.oublierBilan) window.oublierBilan();
   DATA = {}; UI = {}; CUR = "mtn_mobile"; OPERATEUR = "MTN";
   var sm = document.getElementById("space-main"); if (sm) { sm.style.display = "none"; sm.innerHTML = ""; }
   document.getElementById("nav-tabs").style.display = ""; document.getElementById("main").style.display = "";
   var st = document.querySelector("#app-header .stats-bar"); if (st) st.style.display = "";
   return _origLogout.apply(this, arguments);
 };
-window.FlotteSpaces = { switchSpace: switchSpace, SPACES: SPACES, DATA: DATA };
+window.FlotteSpaces = { switchSpace: switchSpace, SPACES: SPACES, DATA: DATA, current: function () { return CUR; } };
 })();

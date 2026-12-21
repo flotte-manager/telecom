@@ -34,7 +34,7 @@
   };
 
   // ── Libellés : « MTN » devient « Orange » dans l'application d'origine ──
-  var ORIG = new WeakMap(), SKIP = "#space-bar, #space-main, #login-screen, script, style";
+  var ORIG = new WeakMap(), SKIP = "#space-bar, #space-main, #login-screen, .no-relabel, script, style";
   function fixNode(n) {
     var p = n.parentElement;
     if (!p || p.closest(SKIP)) return;
