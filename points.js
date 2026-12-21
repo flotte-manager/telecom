@@ -99,6 +99,9 @@
   function monthData() { return get("points_m_" + MONTH, { factures: {}, manuel: {} }); }
   function saveMonth(d) { put("points_m_" + MONTH, d); }
   var IMPORT = []; // résultats du dernier dépôt
+  var NON = {};    // fiches décochées (id → vrai) : elles ne s'impriment pas
+  var NOMS = { mtn: "MTN mobile et Internet", orange_mobile: "Orange mobile et GPS", orange_internet: "Orange Internet", gva: "GVA Canal Box" };
+  function choisies() { return CFG.filter(function (f) { return !NON[f.id]; }); }
 
   function normC(c) { return String(c || "").toUpperCase().replace(/\s/g, "").replace(/\.+$/, ""); }
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
@@ -185,7 +188,7 @@
       '<div class="sp-kpis"><div class="sp-kpi"><b>' + nbF + '</b><span>Factures lues</span></div><div class="sp-kpi"><b>' + fmt(CFG.reduce(function (s, f) { return s + totalOf(f, md); }, 0)) + '</b><span>FCFA TTC · total</span></div></div></div>' +
       '<div class="pt-bar"><label>Mois du point <input type="month" id="pt-month" value="' + MONTH + '"></label>' +
       '<span class="pt-hint">Fiches de ' + L.MOIS.toLowerCase() + " " + L.AN + " (factures de " + L.MOIS_FACT.toLowerCase() + ")</span>" +
-      '<span style="flex:1"></span><button class="btn btn-yellow" id="pt-print-all">Imprimer les ' + CFG.length + " fiches</button></div>" +
+      "</div>" +
       '<label class="pt-drop" id="pt-drop"><input type="file" id="pt-files" accept="application/pdf,.pdf" multiple hidden>' +
       "<b>Déposer les factures PDF ici</b><span>ou cliquer pour les choisir · MTN, Orange, Canal… plusieurs à la fois</span></label>";
     if (IMPORT.length) {
@@ -196,6 +199,18 @@
         return "<div><span class=\"pt-f\">" + esc(r.nom) + "</span><span>" + esc(r.operateur || "") + (r.compte ? " · compte " + esc(r.compte) : "") + (r.periode ? " · " + esc(r.periode) : "") + "</span><b>" + (r.ttc != null ? fmt(r.ttc) + " F" : "") + "</b>" + st + "</div>";
       }).join("") + "</div>";
     }
+    // Choix des fiches à imprimer
+    var ch = choisies().length;
+    h += '<div class="pt-choix"><style>.pt-choix{border:1px solid var(--brd);border-radius:12px;background:var(--card-bg);padding:16px;margin:14px 0}.pt-choix h3{margin:0 0 12px;font-size:16px;color:var(--text)}' +
+      '.pt-ch{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:14px}.pt-ch label{display:flex;gap:11px;align-items:flex-start;padding:13px;border:1px solid var(--brd);border-radius:10px;cursor:pointer;color:var(--text);background:var(--s1)}.pt-ch label.on{border-color:var(--blue);box-shadow:inset 0 0 0 1px var(--blue)}' +
+      '.pt-ch input{width:22px!important;height:22px!important;min-height:0!important;margin:0;flex:none;accent-color:var(--blue)}.pt-ch b{display:block;font-size:14px}.pt-ch small{display:block;font-size:13px;color:var(--muted);margin-top:3px}.pt-ch small.w{color:var(--orange)}' +
+      '.pt-go{display:flex;gap:8px;flex-wrap:wrap}.pt-go .btn-yellow{padding:13px 22px;font-size:15px}.pt-go .btn[disabled]{opacity:.5;cursor:default}@media(max-width:1000px){.pt-ch{grid-template-columns:1fr 1fr}}@media(max-width:600px){.pt-ch{grid-template-columns:1fr}.pt-go .btn-yellow{flex:1 1 100%}.pt-go .btn-dark{flex:1}}</style>' +
+      '<h3>Fiches à imprimer</h3><div class="pt-ch">' + CFG.map(function (f) {
+        var m = f.rows.filter(function (r, i) { return amountOf(f, i, md).v == null; }).length;
+        return '<label class="' + (NON[f.id] ? "" : "on") + '"><input type="checkbox" data-choix="' + f.id + '"' + (NON[f.id] ? "" : " checked") + "><span><b>" + esc(NOMS[f.id] || fill(f.titre)) + "</b><small>" + fmt(totalOf(f, md)) + " FCFA</small>" +
+          (m ? '<small class="w">' + m + (m > 1 ? " montants manquants" : " montant manquant") + "</small>" : "") + "</span></label>";
+      }).join("") + '</div><div class="pt-go"><button class="btn btn-yellow" id="pt-print-all"' + (ch ? "" : " disabled") + ">" +
+      (!ch ? "Coche au moins une fiche" : ch === 1 ? "Imprimer la fiche choisie" : "Imprimer les " + ch + " fiches") + '</button><button class="btn btn-dark" id="pt-tout">' + (ch === CFG.length ? "Tout décocher" : "Tout cocher") + "</button></div></div>";
     h += CFG.map(function (f) {
       return '<div class="pt-card" data-card="' + f.id + '">' + ficheHTML(f, md, true) +
         '<div class="pt-actions"><button class="btn btn-dark btn-sm" data-addrow="' + f.id + '">+ Ligne avec montant</button>' +
@@ -258,7 +273,9 @@
       };
     });
     qa("[data-print]").forEach(function (b) { b.onclick = function () { printFiches([findF(b.dataset.print)]); }; });
-    q("#pt-print-all").onclick = function () { printFiches(CFG); };
+    q("#pt-print-all").onclick = function () { printFiches(choisies()); };
+    qa("[data-choix]").forEach(function (c) { c.onchange = function () { NON[c.dataset.choix] = !c.checked; render(); }; });
+    q("#pt-tout").onclick = function () { var tout = choisies().length === CFG.length; CFG.forEach(function (f) { NON[f.id] = tout; }); render(); };
     q("#pt-reset").onclick = function (e) { e.preventDefault(); if (confirm("Remettre les 4 fiches comme à l'origine ? Tes modifications de lignes seront perdues (pas les factures importées).")) { CFG = defaults(); saveCfg(); render(); } };
     q("#pt-clear").onclick = function (e) { e.preventDefault(); if (confirm("Effacer les factures et montants saisis pour ce mois ?")) { saveMonth({ factures: {}, manuel: {} }); IMPORT = []; render(); } };
   }
