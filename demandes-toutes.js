@@ -49,7 +49,8 @@
       "#dt-filtre{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}#dt-filtre button{padding:9px 16px;border-radius:9px;border:1px solid var(--brd);background:var(--card-bg);color:var(--text);font:600 14px var(--font);cursor:pointer;display:inline-flex;gap:7px;align-items:center}" +
       "#dt-filtre button[aria-pressed=true]{outline:2px solid var(--blue);outline-offset:-1px;font-weight:800}" +
       "#view-pending .dt-act{display:flex;gap:8px;flex-wrap:wrap}#view-pending .dt-note{font-size:13px;color:var(--muted);margin-top:8px}" +
-      "#dt-mails{display:contents}.dt-chk,#dt-tout{width:20px;height:20px;flex:none;cursor:pointer;accent-color:var(--blue)}.dt-tous{display:flex;align-items:center;gap:10px;font-size:14px;color:var(--text);padding:4px 14px 12px;cursor:pointer}";
+      ".dt-gr{display:flex;align-items:center;gap:10px;margin:14px 0 8px;padding:0 14px}.dt-gr button{flex:1;display:flex;justify-content:space-between;border:0;background:none;color:var(--text);font:700 16px var(--font);padding:8px 0;cursor:pointer;text-align:left}.dt-gr i{font:400 13px var(--font);color:var(--muted)}#dt-barre{position:sticky;bottom:10px;z-index:20;display:flex;gap:8px;align-items:center;flex-wrap:wrap;background:var(--card-bg);border:1px solid var(--brd);border-radius:12px;box-shadow:0 8px 26px rgba(0,0,0,.18);padding:10px 14px;margin-top:10px;font-size:14px}#dt-barre b{margin-right:auto}@media(max-width:720px){#dt-barre{bottom:84px}#dt-barre b{flex:1 1 100%}#dt-barre .btn{flex:1 1 auto}}" +
+      "#dt-mails{display:contents}.dt-chk,.dt-gc,#dt-tout{width:20px;height:20px;flex:none;cursor:pointer;accent-color:var(--blue)}.dt-tous{display:flex;align-items:center;gap:10px;font-size:14px;color:var(--text);padding:4px 14px 12px;cursor:pointer}";
     document.head.appendChild(s);
   }
   function dejaEnvoye(r) { return /envoy[ée]+e? à (MTN|Orange) le/i.test(r.motif || ""); }
@@ -59,7 +60,18 @@
     if (c.checked) SEL.add(c.dataset.k); else SEL.delete(c.dataset.k);
     entete(); compteur();
   });
-  function compteur() { var n = coches().length, e = $("pending-sel-count"); if (e) e.textContent = "(" + n + " choisie" + (n > 1 ? "s" : "") + ")"; var t = $("dt-tout"); if (t) t.checked = n > 0 && n === shown().length; }
+  // Les demandes rangées par type
+  var GROUPES = [["integration", "Intégrations"], ["reintegration", "Réintégrations"], ["RETRAIT", "Résiliations et retraits"], ["DOTATION", "Changements de dotation"], ["REMPLACEMENT", "Remplacements de puce"], ["autre", "Autres demandes"]], PLIE = {};
+  function genre(x) { var a = x.r.action; return a === "AJOUT" ? Courriers.type(x.r) : /^(RETRAIT|DOTATION|REMPLACEMENT)$/.test(a) ? a : "autre"; }
+  function barre(c) { // actions sur toutes les demandes cochées
+    var b = $("dt-barre"); if (!b) return; b.style.display = c.length ? "" : "none"; if (!c.length) return;
+    var n = function (op) { return c.filter(function (x) { return x.op === op; }); };
+    b.innerHTML = "<b>" + c.length + " choisie" + (c.length > 1 ? "s" : "") + "</b>" + OPS.map(function (op) { return n(op).length ? '<button class="btn btn-yellow" data-bm="' + op + '">Mail ' + op + " (" + n(op).length + ")</button>" : ""; }).join("") + '<button class="btn btn-green" data-ba="1">Approuver</button><button class="btn btn-dark" data-bx="1">Annuler le choix</button>';
+    b.querySelectorAll("[data-bm]").forEach(function (e) { e.onclick = function () { mail(n(e.dataset.bm)); }; });
+    b.querySelector("[data-bx]").onclick = function () { toggleAllPending(false); };
+    b.querySelector("[data-ba]").onclick = function () { if (confirm("Approuver les " + c.length + " demandes choisies ?")) approveSelectedPending(); };
+  }
+  function compteur() { barre(coches()); document.querySelectorAll(".dt-gc").forEach(function (g) { var t = shown().filter(function (x) { return genre(x) === g.dataset.g; }), k = t.filter(function (x) { return SEL.has(x.k); }).length; g.checked = k > 0 && k === t.length; g.indeterminate = k > 0 && k < t.length; }); var n = coches().length, e = $("pending-sel-count"); if (e) e.textContent = "(" + n + " choisie" + (n > 1 ? "s" : "") + ")"; var t = $("dt-tout"); if (t) t.checked = n > 0 && n === shown().length; }
   toggleAllPending = function (v) { shown().forEach(function (x) { if (v) SEL.add(x.k); else SEL.delete(x.k); }); renderPending(); };
   function badge(op) { return '<span class="dt-op ' + op + '"><i></i>' + op + "</span>"; }
 
@@ -97,7 +109,7 @@
     if (!adm()) return _rp.apply(this, arguments);
     css(); entete();
     var l = shown();
-    $("pending-list").innerHTML = (l.length > 1 ? '<label class="dt-tous"><input type="checkbox" id="dt-tout">Tout choisir</label>' : "") + l.map(function (x) {
+    var carte = function (x) {
       var r = x.r, c = CLR[r.action] || "var(--blue)", att = r.status === "PENDING_FACTURE";
       var fields = [["MSISDN", r.msisdn], ["Nom", r.nom], ["Fonction", r.fonction], ["Dotation", dot(r)], ["Société", r.societe], ["Zone", r.zone], [r.action === "REMPLACEMENT" ? "Nouvelle puce" : "IMSI", r.imsi]].filter(function (f) { return f[1]; });
       return '<div class="req-card ' + x.op + '" data-k="' + esc(x.k) + '"><div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:8px;margin-bottom:8px">' +
@@ -108,11 +120,17 @@
         '<div class="req-fields">' + fields.map(function (f) { return '<div class="req-field"><div class="req-field-lbl">' + f[0] + '</div><div class="req-field-val">' + esc(f[1]) + "</div></div>"; }).join("") + "</div>" +
         (r.motif ? '<div class="dt-note">' + esc(r.motif) + "</div>" : "") +
         (att ? '<div class="dt-note">En attente de la facture ' + x.op + " : validée automatiquement à l'import de la facture.</div>" : "") + "</div>";
-    }).join("") || '<div class="empty"><div class="empty-icon">✅</div>Aucune demande en attente' + (FILTRE === "Tous" ? "" : " chez " + FILTRE) + "</div>";
+    };
+    $("pending-list").innerHTML = (l.length > 1 ? '<label class="dt-tous"><input type="checkbox" id="dt-tout">Tout choisir</label>' : "") + GROUPES.map(function (g) {
+      var t = l.filter(function (x) { return genre(x) === g[0]; }); if (!t.length) return "";
+      return '<div class="dt-gr"><input type="checkbox" class="dt-gc" data-g="' + g[0] + '" aria-label="Choisir : ' + g[1] + '"><button type="button" data-plier="' + g[0] + '" aria-expanded="' + !PLIE[g[0]] + '">' + g[1] + " (" + t.length + ")<i>" + (PLIE[g[0]] ? "Afficher" : "Masquer") + "</i></button></div>" + (PLIE[g[0]] ? "" : t.map(carte).join(""));
+    }).join("") + (l.length ? '<div id="dt-barre"></div>' : "") || '<div class="empty"><div class="empty-icon">✅</div>Aucune demande en attente' + (FILTRE === "Tous" ? "" : " chez " + FILTRE) + "</div>";
     $("pending-list").querySelectorAll("[data-a]").forEach(function (b) {
       b.onclick = function () { var k = b.closest(".req-card").dataset.k; ({ ok: approuver, non: rejeter, dot: dotation, lettre: lettre })[b.dataset.a](k); };
     });
     $("pending-list").querySelectorAll("[data-pu]").forEach(function (b) { b.onclick = function () { Puces.clic(b.dataset.pu, get(b.closest(".req-card").dataset.k)); }; });
+    $("pending-list").querySelectorAll("[data-plier]").forEach(function (b) { b.onclick = function () { PLIE[b.dataset.plier] = !PLIE[b.dataset.plier]; renderPending(); }; });
+    $("pending-list").querySelectorAll(".dt-gc").forEach(function (c) { c.onchange = function () { shown().forEach(function (x) { if (genre(x) === c.dataset.g) { if (c.checked) SEL.add(x.k); else SEL.delete(x.k); } }); renderPending(); }; });
     var tt = $("dt-tout"); if (tt) tt.onchange = function () { toggleAllPending(this.checked); }; compteur();
     if (PENDING_VIEW_MODE === "table") renderPendingTable();
   };
@@ -213,7 +231,7 @@
   };
   var _sa = startApp; startApp = function () { _sa.apply(this, arguments); charger(); };
   var _sv = showView; showView = function (v) { _sv.apply(this, arguments); if (v === "pending") charger(); };
-  var _lo = logout; logout = function () { AUTRE = { MTN: [], Orange: [] }; SEL.clear(); FILTRE = "Tous"; return _lo.apply(this, arguments); };
+  var _lo = logout; logout = function () { AUTRE = { MTN: [], Orange: [] }; SEL.clear(); PLIE = {}; FILTRE = "Tous"; return _lo.apply(this, arguments); };
   setInterval(function () { if (!document.hidden) charger(); }, 30000);
   document.addEventListener("visibilitychange", function () { if (!document.hidden) charger(); });
 })();
