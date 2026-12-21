@@ -1637,11 +1637,11 @@ function fmt(n) { return parseInt(n||0).toLocaleString("fr-FR"); }
 
 // ── Normalisation MSISDN ────────────────────────────────────
 // Cas couverts :
-//   500014667    (Excel a supprimé le 0)  → 0500014667
-//   00500014667  (double zéro)            → 0500014667
-//   0500 014 667 (avec espaces)           → 0500014667
-//   2250500014667 (indicatif +225)        → 0500014667
-//   5.00014667e8 (notation scientifique)  → 0500014667
+//   700000000    (Excel a supprimé le 0)  → 0700000000
+//   00700000000  (double zéro)            → 0700000000
+//   0700 000 000 (avec espaces)           → 0700000000
+//   2250700000000 (indicatif +225)        → 0700000000
+//   7e8 (notation scientifique)  → 0700000000
 function normMsisdn(raw) {
   if (raw === null || raw === undefined || raw === "") return "";
   let s;
