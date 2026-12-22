@@ -25,4 +25,23 @@
     if (d && !Array.prototype.some.call(sel.options, function (o) { return o.value === d; })) sel.add(new Option(d, d));
     return _oe.apply(this, arguments);
   };
+
+  // ── Menu ⋮ : la suppression est rangée ici pour éviter les clics par erreur ──
+  var menu = null;
+  function fermer() { if (menu) { menu.remove(); menu = null; } }
+  window.menuLigne = function (btn, u) {
+    var deja = menu && menu.dataset.u === String(u); fermer(); if (deja) return;
+    menu = document.createElement("div"); menu.dataset.u = u; menu.setAttribute("role", "menu");
+    menu.style.cssText = "position:fixed;z-index:500;background:var(--card-bg);border:1px solid var(--brd);border-radius:10px;padding:6px;box-shadow:0 8px 24px rgba(0,0,0,.18)";
+    var b = document.createElement("button"); b.type = "button"; b.className = "btn btn-dark"; b.setAttribute("role", "menuitem");
+    b.style.cssText = "color:var(--red);border:0;padding:10px 14px;white-space:nowrap"; b.textContent = "🗑️ Supprimer ce numéro";
+    b.onclick = function () { fermer(); deleteRow(u); };
+    menu.appendChild(b); document.body.appendChild(menu);
+    var r = btn.getBoundingClientRect(), h = menu.offsetHeight;
+    menu.style.left = Math.max(8, r.right - menu.offsetWidth) + "px";
+    menu.style.top = (r.bottom + h + 8 > innerHeight ? r.top - h - 4 : r.bottom + 4) + "px";
+  };
+  document.addEventListener("click", function (e) { if (menu && !menu.contains(e.target) && !e.target.closest('[onclick^="menuLigne"]')) fermer(); }, true);
+  document.addEventListener("keydown", function (e) { if (e.key === "Escape") fermer(); });
+  window.addEventListener("scroll", fermer, true);
 })();

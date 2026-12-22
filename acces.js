@@ -24,7 +24,7 @@
   function proposer() {
     var z = $("mdp-choix"); if (!z) return;
     z.innerHTML = "";
-    for (var i = 0; i < 3; i++) z.appendChild(bouton(genPassword()));
+    [genPassword(), genPassword(), genPasswordMots()].forEach(function (m) { z.appendChild(bouton(m)); });
     var autres = document.createElement("button");
     autres.type = "button"; autres.className = "btn btn-dark btn-sm"; autres.textContent = "Autres";
     autres.onclick = proposer; z.appendChild(autres);

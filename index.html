@@ -1951,7 +1951,7 @@ function renderTable() {
     const rowClass = (miss ? "missing-row" : "") + (isMissing(rec.dotation) ? " no-dotation" : "");
     const printBtn = `<button class="btn btn-dark btn-sm" onclick="openPrintFromRow(${rec._uid})" title="Imprimer la fiche" style="color:var(--blue)">🖨️</button>`;
     const actions = isAdmin
-      ? `<td style="white-space:nowrap"><button class="btn btn-dark btn-sm" onclick="openEditModal(${rec._uid})" style="color:var(--yellow);margin-right:4px">✏️</button><button class="btn btn-dark btn-sm" onclick="deleteRow(${rec._uid})" style="color:var(--red);margin-right:4px">🗑️</button>${printBtn}</td>`
+      ? `<td style="white-space:nowrap"><button class="btn btn-dark btn-sm" onclick="openEditModal(${rec._uid})" style="color:var(--yellow);margin-right:4px">✏️</button>${printBtn}<button class="btn btn-dark btn-sm" onclick="menuLigne(this,${rec._uid})" title="Autres actions" aria-label="Autres actions" aria-haspopup="menu" style="margin-left:4px">⋮</button></td>`
       : `<td>${printBtn}</td>`;
     return `<tr class="${rowClass}">
       <td class="muted-txt">${esc(rec.id)}</td>

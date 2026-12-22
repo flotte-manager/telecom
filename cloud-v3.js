@@ -363,14 +363,15 @@ async function loadRHUsers() {
   } catch (e) { console.warn("loadRHUsers", e); }
 }
 
-// Mot de passe facile à lire et à taper : deux mots courants et trois chiffres (ex. Mot-Mot-000), tirés au hasard
+// Mots de passe faciles, toujours tirés au hasard : 9 chiffres, ou deux mots courants et trois chiffres
 var MOTS_MDP = ("Soleil Mangue Ananas Papaye Banane Citron Orange Cacao Coco Avocat Tomate Gombo Piment Arachide Miel Sucre Lagune Riviere Montagne Foret Savane Plage Ocean Nuage Pluie Etoile Lune Matin Jardin Village Maison Fenetre Table Lampe Tambour Guitare Balafon Musique Danse Chanson Lion Elephant Girafe Gazelle Tortue Pigeon Perroquet Dauphin Baleine Papillon Abeille Cheval Mouton Lapin Zebre Panthere Rouge Jaune Violet Bleu Argent Bronze Cuivre Diamant Perle Bateau Voiture Camion Avion Velo Moteur Route Pont Tunnel Chantier Marteau Brique Ciment Crayon Cahier Livre Stylo Journal Photo Horloge Ballon Stade Victoire Equipe Champion Marche Panier Chapeau Chemise Sandale Bijou Cadeau Sourire Courage Bonheur").split(" ");
 function hasard(n) { // tirage uniforme de 0 à n - 1
   var a = new Uint32Array(1), max = Math.floor(4294967296 / n) * n;
   do crypto.getRandomValues(a); while (a[0] >= max);
   return a[0] % n;
 }
-function genPassword() {
+function genPassword() { return String(100000000 + hasard(900000000)); }
+function genPasswordMots() {
   var i = hasard(MOTS_MDP.length), j = hasard(MOTS_MDP.length - 1); if (j >= i) j++;
   return MOTS_MDP[i] + "-" + MOTS_MDP[j] + "-" + (100 + hasard(900));
 }
