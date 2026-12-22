@@ -19,7 +19,17 @@
     OPS.forEach(function (op) { (op === OPERATEUR ? STATE.requests : AUTRE[op]).forEach(function (r) { l.push({ op: op, r: r, k: keyOf(op, r) }); }); });
     return l;
   }
-  function shown() { return all().filter(function (x) { return FILTRE === "Tous" || onglet(x) === FILTRE; }); }
+  // Recherche : tous les mots tapés, sans tenir compte des accents ni des espaces dans les numéros
+  var CHERCHE = "";
+  function plat(v) { return String(v == null ? "" : v).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase(); }
+  function trouve(x) {
+    if (!CHERCHE.trim()) return true;
+    var r = x.r, t = plat([r.msisdn, r.nom, r.fonction, r.societe, r.zone, r.imsi, r.motif, r.rh_name, r.rh_company, r.date, LBL[r.action] || r.action, onglet(x)].join(" ")), q = plat(CHERCHE).trim();
+    if (/^[\d\s.+-]+$/.test(q) && String(r.msisdn || "").replace(/\D/g, "").indexOf(q.replace(/\D/g, "") || "x") >= 0) return true;
+    return q.split(/\s+/).every(function (m) { return t.indexOf(m) >= 0; });
+  }
+  function shown() { return dansOnglet().filter(trouve); }
+  function dansOnglet() { return all().filter(function (x) { return FILTRE === "Tous" || onglet(x) === FILTRE; }); }
   // Les demandes d'accès RH ont leur propre onglet, à part des lignes MTN et Orange
   var ACC = "Accès RH";
   function acces(x) { return x.r.action === "ACCES"; }
@@ -50,7 +60,7 @@
       ".dt-op{display:inline-flex;align-items:center;gap:7px;font-weight:700;font-size:13px;color:var(--text);white-space:nowrap}" +
       ".dt-op i{width:11px;height:11px;border-radius:50%;flex:none}.dt-op.MTN i{background:var(--mtn)}.dt-op.Orange i{background:var(--orange-op)}.dt-op.Acces i{background:var(--blue)}#view-pending .req-card.Acces{border-left:4px solid var(--blue)}" +
       "#view-pending .req-card.MTN{border-left:4px solid var(--mtn)}#view-pending .req-card.Orange{border-left:4px solid var(--orange-op)}" +
-      "#dt-filtre{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}#dt-filtre button{padding:9px 16px;border-radius:9px;border:1px solid var(--brd);background:var(--card-bg);color:var(--text);font:600 14px var(--font);cursor:pointer;display:inline-flex;gap:7px;align-items:center}" +
+      "#dt-tete{display:flex;align-items:center;gap:14px;flex:1 1 420px;flex-wrap:wrap}#dt-q{flex:1 1 240px;max-width:420px;padding:10px 14px;border:1px solid var(--brd);border-radius:10px;background:var(--card-bg);color:var(--text);font:400 15px var(--font)}#dt-filtre{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}#dt-filtre button{padding:9px 16px;border-radius:9px;border:1px solid var(--brd);background:var(--card-bg);color:var(--text);font:600 14px var(--font);cursor:pointer;display:inline-flex;gap:7px;align-items:center}" +
       "#dt-filtre button[aria-pressed=true]{outline:2px solid var(--blue);outline-offset:-1px;font-weight:800}" +
       "#view-pending .dt-act{display:flex;gap:8px;flex-wrap:wrap}#view-pending .dt-note{font-size:13px;color:var(--muted);margin-top:8px}" +
       ".dt-gr{display:flex;align-items:center;gap:10px;margin:14px 0 8px;padding:0 14px}.dt-gr button{flex:1;display:flex;justify-content:space-between;border:0;background:none;color:var(--text);font:700 16px var(--font);padding:8px 0;cursor:pointer;text-align:left}.dt-gr i{font:400 13px var(--font);color:var(--muted)}#dt-barre{position:sticky;bottom:10px;z-index:20;display:flex;gap:8px;align-items:center;flex-wrap:wrap;background:var(--card-bg);border:1px solid var(--brd);border-radius:12px;box-shadow:0 8px 26px rgba(0,0,0,.18);padding:10px 14px;margin-top:10px;font-size:14px}#dt-barre b{margin-right:auto}@media(max-width:720px){#dt-barre{bottom:84px}#dt-barre b{flex:1 1 100%}#dt-barre .btn{flex:1 1 auto}}" +
@@ -80,8 +90,9 @@
   function badge(op) { return '<span class="dt-op ' + (op === ACC ? "Acces" : op) + '"><i></i>' + op + "</span>"; }
 
   function entete() {
-    var l = all(), n = function (op) { return op === "Tous" ? l.length : l.filter(function (x) { return onglet(x) === op; }).length; };
-    $("pending-title").textContent = "Demandes en attente (" + l.length + ")";
+    barreRecherche();
+    var l = all().filter(trouve), n = function (op) { return op === "Tous" ? l.length : l.filter(function (x) { return onglet(x) === op; }).length; };
+    $("pending-title").textContent = CHERCHE.trim() ? l.length + " trouvée" + (l.length > 1 ? "s" : "") + " sur " + all().length : "Demandes en attente (" + l.length + ")";
     var f = $("dt-filtre");
     if (!f) { f = document.createElement("div"); f.id = "dt-filtre"; var v = $("view-pending"); v.insertBefore(f, v.children[1]); }
     f.innerHTML = ["Tous"].concat(OPS, ACC).map(function (op) {
@@ -89,7 +100,7 @@
     }).join("");
     f.querySelectorAll("button").forEach(function (b) { b.onclick = function () { FILTRE = b.dataset.op; renderPending(); }; });
     // Un mail par opérateur ; Orange passe aussi par courrier
-    var m = $("dt-mails"), vus = shown(), choisis = vus.filter(function (x) { return SEL.has(x.k); });
+    var m = $("dt-mails"), vus = shown(), choisis = coches();
     var liste = function (op) { var l = (choisis.length ? choisis : vus.filter(function (x) { return !dejaEnvoye(x.r); })); return l.filter(function (x) { return x.op === op && x.r.action !== "ACCES"; }); };
     m.innerHTML = '<button class="btn btn-yellow" style="font-size:13px" data-remp="1">Remplacer une puce</button>' + OPS.map(function (op) {
       var c = liste(op).length;
@@ -100,6 +111,13 @@
     m.querySelectorAll("[data-mail]").forEach(function (b) { b.onclick = function () { mail(liste(b.dataset.mail)); }; });
     m.querySelector("[data-remp]").onclick = function () { Puces.remplacer(); };
     m.querySelectorAll("[data-lettre]").forEach(function (b) { b.onclick = function () { Courriers.ouvrir(b.dataset.lettre, lettres(b.dataset.lettre)); }; });
+  }
+  function barreRecherche() {
+    if ($("dt-q")) return;
+    var i = document.createElement("input"), t = $("pending-title"), b = document.createElement("div"), att = null;
+    i.type = "search"; i.id = "dt-q"; i.placeholder = "Chercher un nom, un numéro, une société…"; i.setAttribute("aria-label", "Chercher dans les demandes"); i.autocomplete = "off";
+    i.oninput = function () { clearTimeout(att); att = setTimeout(function () { CHERCHE = i.value; renderPending(); }, 150); };
+    b.id = "dt-tete"; t.parentNode.insertBefore(b, t); b.appendChild(t); b.appendChild(i);
   }
   function lettres(t) { return shown().filter(function (x) { return x.op === "Orange" && Courriers.type(x.r) === t; }).map(function (x) { return x.r; }); }
   function lettre(k) { var x = get(k); if (x) Courriers.ouvrir(Courriers.type(x.r), [x.r]); }
@@ -128,7 +146,7 @@
     $("pending-list").innerHTML = (l.filter(function (x) { return !acces(x); }).length > 1 ? '<label class="dt-tous"><input type="checkbox" id="dt-tout">Tout choisir</label>' : "") + GROUPES.map(function (g) {
       var t = l.filter(function (x) { return genre(x) === g[0]; }); if (!t.length) return "";
       return '<div class="dt-gr">' + (g[0] === "ACCES" ? "" : '<input type="checkbox" class="dt-gc" data-g="' + g[0] + '" aria-label="Choisir : ' + g[1] + '">') + '<button type="button" data-plier="' + g[0] + '" aria-expanded="' + !PLIE[g[0]] + '">' + g[1] + " (" + t.length + ")<i>" + (PLIE[g[0]] ? "Afficher" : "Masquer") + "</i></button></div>" + (PLIE[g[0]] ? "" : t.map(carte).join(""));
-    }).join("") + (l.length ? '<div id="dt-barre"></div>' : "") || '<div class="empty"><div class="empty-icon">✅</div>Aucune demande en attente' + (FILTRE === "Tous" ? "" : FILTRE === ACC ? " d'accès RH" : " chez " + FILTRE) + "</div>";
+    }).join("") + (l.length ? '<div id="dt-barre"></div>' : "") || '<div class="empty"><div class="empty-icon">' + (CHERCHE.trim() ? "🔍" : "✅") + "</div>" + (CHERCHE.trim() ? "Aucune demande trouvée pour « " + esc(CHERCHE.trim()) + " »" : "Aucune demande en attente") + (FILTRE === "Tous" ? "" : FILTRE === ACC ? " d'accès RH" : " chez " + FILTRE) + "</div>";
     $("pending-list").querySelectorAll("[data-a]").forEach(function (b) {
       b.onclick = function () { var k = b.closest(".req-card").dataset.k; ({ ok: approuver, non: rejeter, dot: dotation, lettre: lettre })[b.dataset.a](k); };
     });
@@ -148,7 +166,7 @@
         '</td><td class="mono">' + esc(r.msisdn) + '</td><td style="font-weight:600">' + (esc(r.nom) || "—") + "</td><td>" + (esc(r.fonction) || "—") + "</td><td>" + (dot(r) || "—") +
         (peutDot(r) ? ' <button class="dot-edit-sm" title="Modifier la dotation">✏️</button>' : "") + "</td><td>" + (esc(r.societe) || "—") + "</td><td>" + (esc(r.zone) || "—") +
         '</td><td style="max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="' + esc(r.motif) + '">' + (esc(r.motif) || "—") + "</td><td>" + esc(r.date) + "</td><td>" + (esc(r.rh_name) || "—") + "</td></tr>";
-    }).join("") || '<tr><td colspan="12" style="text-align:center;padding:30px;color:var(--muted)">Aucune demande en attente</td></tr>';
+    }).join("") || '<tr><td colspan="12" style="text-align:center;padding:30px;color:var(--muted)">' + (CHERCHE.trim() ? "Aucune demande trouvée" : "Aucune demande en attente") + "</td></tr>";
     tb.querySelectorAll(".dot-edit-sm").forEach(function (b) { b.onclick = function () { dotation(b.closest("tr").querySelector(".pending-chk").dataset.k); }; });
     tb.querySelectorAll("[data-acces]").forEach(function (b) { b.onclick = function () { approuver(b.dataset.acces); }; });
     var lignes = shown().filter(function (x) { return !acces(x); }), a = $("chk-all-pending"); if (a) a.checked = lignes.length > 0 && lignes.every(function (x) { return SEL.has(x.k); });
@@ -210,7 +228,8 @@
     if (l.some(function (x) { return x.op !== l[0].op; })) { showToast("Un mail par opérateur : choisissez MTN ou Orange", "warn"); return; }
     buildAndShowPendingEmail(l.map(function (x) { return x.r; }), l[0].op);
   }
-  function coches() { return shown().filter(function (x) { return SEL.has(x.k); }); }
+  // Les demandes cochées le restent quand on fait une autre recherche
+  function coches() { return dansOnglet().filter(function (x) { return SEL.has(x.k); }); }
   approveSelectedPending = async function () {
     var l = coches(), n = 0; if (!l.length) { showToast("Sélectionnez au moins une demande", "warn"); return; }
     for (var i = 0; i < l.length; i++) if ((await approuver(l[i].k, true)) !== false) n++;
@@ -238,7 +257,7 @@
   };
   var _sa = startApp; startApp = function () { _sa.apply(this, arguments); charger(); };
   var _sv = showView; showView = function (v) { _sv.apply(this, arguments); if (v === "pending") charger(); };
-  var _lo = logout; logout = function () { AUTRE = { MTN: [], Orange: [] }; SEL.clear(); PLIE = {}; FILTRE = "Tous"; return _lo.apply(this, arguments); };
+  var _lo = logout; logout = function () { AUTRE = { MTN: [], Orange: [] }; SEL.clear(); PLIE = {}; FILTRE = "Tous"; CHERCHE = ""; if ($("dt-q")) $("dt-q").value = ""; return _lo.apply(this, arguments); };
   setInterval(function () { if (!document.hidden) charger(); }, 30000);
   document.addEventListener("visibilitychange", function () { if (!document.hidden) charger(); });
 })();
