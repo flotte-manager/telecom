@@ -351,8 +351,8 @@
   }
 </style>
 <link rel="stylesheet" href="theme-pro.css?v=3">
-<link rel="stylesheet" href="pc.css?v=6">
-<link rel="stylesheet" href="mobile.css?v=8">
+<link rel="stylesheet" href="pc.css?v=7">
+<link rel="stylesheet" href="mobile.css?v=9">
 </head>
 <body>
 
@@ -442,6 +442,12 @@
       <div class="filters">
         <input type="text" id="search-input" placeholder="🔍 Rechercher MSISDN, nom, fonction, société..." oninput="renderTable()">
         <select id="filter-soc" onchange="renderTable()"><option value="ALL">Toutes sociétés</option></select>
+        <select id="filter-cat" onchange="renderTable()" aria-label="Catégorie">
+          <option value="ALL">Toutes catégories</option>
+          <option>Holding</option><option>Comité exécutif</option><option>Comité de direction</option>
+          <option>Responsables agents de maîtrise</option><option>Agents de maîtrise</option><option>Ouvriers</option>
+          <option>À classer</option>
+        </select>
         <select id="filter-dot" onchange="renderTable()">
           <option value="ALL">Toutes dotations</option>
           <option value="2500">2 500 FCFA</option><option value="3000">3 000 FCFA</option>
@@ -471,6 +477,7 @@
               <th onclick="sortBy('msisdn')">MSISDN <span id="sort-msisdn"></span></th>
               <th onclick="sortBy('nom')">NOM <span id="sort-nom"></span></th>
               <th onclick="sortBy('fonction')">FONCTION <span id="sort-fonction"></span></th>
+              <th onclick="sortBy('categorie')">CATÉGORIE <span id="sort-categorie"></span></th>
               <th onclick="sortBy('dotation')" style="text-align:right">DOTATION <span id="sort-dotation"></span></th>
               <th onclick="sortBy('societe')">SOCIÉTÉ <span id="sort-societe"></span></th>
               <th onclick="sortBy('zone')">ZONE <span id="sort-zone"></span></th>
@@ -1155,7 +1162,6 @@
           <span class="ac-arrow">▼</span><div id="edit-msisdn-dd" class="ac-dropdown"></div>
         </div>
       </div>
-      <div class="field"><div class="lbl">N°</div><input type="text" id="edit-id" placeholder="Auto"></div>
       <div class="field col-2">
         <div class="lbl">NOM & PRÉNOMS <span class="lbl-req">*</span></div>
         <div class="ac-wrap">
@@ -1169,6 +1175,14 @@
           <input type="text" id="edit-fonction" oninput="acFilter('edit-fonction','edit-fonction-dd',getUnique('fonction'))" onfocus="acOpen('edit-fonction-dd','edit-fonction',getUnique('fonction'))">
           <span class="ac-arrow">▼</span><div id="edit-fonction-dd" class="ac-dropdown"></div>
         </div>
+      </div>
+      <div class="field col-2">
+        <label class="lbl" for="edit-categorie">CATÉGORIE</label>
+        <select id="edit-categorie">
+          <option value="">Automatique</option>
+          <option>Holding</option><option>Comité exécutif</option><option>Comité de direction</option>
+          <option>Responsables agents de maîtrise</option><option>Agents de maîtrise</option><option>Ouvriers</option>
+        </select>
       </div>
       <div class="field">
         <div class="lbl">DOTATION <span class="lbl-req">*</span></div>
@@ -1937,6 +1951,8 @@ function showView(v) {
 // ═══════════════════════════════════════════════════════════
 //  TABLE
 // ═══════════════════════════════════════════════════════════
+// Catégorie (six niveaux) : celle choisie dans « Modifier », sinon déduite de la fonction (voir fiche.js)
+function categorie(r) { return r.categorie || (window.niveauFonction ? niveauFonction(isMissing(r.fonction) ? "" : r.fonction) : ""); }
 function getFiltered() {
   const q     = (document.getElementById("search-input")?.value||"").toLowerCase();
   const fSoc  = document.getElementById("filter-soc")?.value    || "ALL";
@@ -1945,10 +1961,17 @@ function getFiltered() {
   let arr = [...STATE.records];
   if (q) arr = arr.filter(r => ["msisdn","nom","fonction","societe","zone","id"].some(k => String(r[k]||"").toLowerCase().includes(q)));
   if (fSoc  !== "ALL") arr = arr.filter(r => r.societe === fSoc);
+  const fCat = document.getElementById("filter-cat")?.value || "ALL";
+  if (fCat  !== "ALL") arr = arr.filter(r => categorie(r) === fCat);
   if (fDot  !== "ALL") arr = arr.filter(r => r.dotation === fDot);
   if (fStat === "MISSING") arr = arr.filter(hasMissing);
   if (fStat === "INDISPO") arr = arr.filter(r => r.fonction?.toUpperCase() === "INDISPONIBLE");
   if (fStat === "ACTIF")   arr = arr.filter(r => !hasMissing(r) && r.fonction?.toUpperCase() !== "INDISPONIBLE");
+  if (STATE.sortCol === "categorie") {
+    const ordre = Array.from(document.getElementById("filter-cat").options, o => o.value);   // du haut vers le bas de la hiérarchie
+    return arr.map(r => [ordre.indexOf(categorie(r)), String(r.fonction||""), r])
+      .sort((a,b) => (a[0] - b[0]) * STATE.sortDir || a[1].localeCompare(b[1])).map(x => x[2]);
+  }
   arr.sort((a,b) => {
     const av = a[STATE.sortCol] ?? "", bv = b[STATE.sortCol] ?? "";
     if (["id","dotation"].includes(STATE.sortCol)) return ((parseInt(av)||0) - (parseInt(bv)||0)) * STATE.sortDir;
@@ -1974,6 +1997,7 @@ function renderTable() {
       <td class="mono">${esc(rec.msisdn)}</td>
       <td class="${isMissingNom(rec.nom)?'missing-txt':''}">${isMissingNom(rec.nom)?"— manquant —":esc(rec.nom)}</td>
       <td class="muted-txt ${isMissing(rec.fonction)?'missing-txt':''}" style="font-size:11px">${isMissing(rec.fonction)?"— manquant —":esc(rec.fonction)}</td>
+      <td class="cat" style="font-size:11px">${esc(categorie(rec))}</td>
       <td style="text-align:right;color:${isMissing(rec.dotation)?'var(--red)':'var(--green)'};font-family:var(--mono);font-weight:700">${isMissing(rec.dotation)?"—":fmt(rec.dotation)}</td>
       <td><span class="badge" style="background:var(--s2);color:${isMissing(rec.societe)?'var(--red)':'var(--purple)'};font-size:11px">${isMissing(rec.societe)?"—":esc(rec.societe)}</span></td>
       <td class="muted-txt ${isMissing(rec.zone)?'missing-txt':''}" style="font-size:11px">${isMissing(rec.zone)?"—":esc(rec.zone)}</td>
@@ -1985,7 +2009,7 @@ function renderTable() {
   document.getElementById("table-overflow").style.display = "none";
 
   // Sort icons
-  ["id","msisdn","nom","fonction","dotation","societe","zone"].forEach(col => {
+  ["id","msisdn","nom","fonction","categorie","dotation","societe","zone"].forEach(col => {
     const el = document.getElementById("sort-" + col);
     if (el) el.textContent = STATE.sortCol === col ? (STATE.sortDir === 1 ? "↑" : "↓") : "↕";
   });
@@ -2154,7 +2178,7 @@ function openEditModal(recUid) {
   if (!rec) return;
   STATE.editUid = recUid;
   document.getElementById("edit-modal-msisdn").textContent = rec.msisdn;
-  ["msisdn","nom","fonction","dotation","societe","zone","mtrl","imsi","remarques"].forEach(f => {
+  ["msisdn","nom","fonction","categorie","dotation","societe","zone","mtrl","imsi","remarques"].forEach(f => {
     const el = document.getElementById("edit-" + f);
     if (el) el.value = rec[f] || "";
   });
@@ -2171,12 +2195,13 @@ function saveEdit() {
   const idx = STATE.records.findIndex(r => r._uid === recUid);
   if (idx < 0) return;
   const updated = { ...STATE.records[idx] };
-  ["msisdn","nom","fonction","dotation","societe","zone","mtrl","imsi","remarques"].forEach(f => {
+  ["msisdn","nom","fonction","categorie","dotation","societe","zone","mtrl","imsi","remarques"].forEach(f => {
     const el = document.getElementById("edit-" + f);
     if (el) updated[f] = el.value.trim();
   });
+  const avant = categorie(STATE.records[idx]), apres = categorie(updated);
   STATE.records[idx] = updated;
-  addJournalEntry({ type:"MODIFICATION", ...updated, date:fmtNow(), motif:"Modification manuelle" });
+  addJournalEntry({ type:"MODIFICATION", ...updated, date:fmtNow(), motif:"Modification manuelle" + (avant !== apres ? " – catégorie : " + apres : "") });
   saveAll(); closeEditModal(); renderTable();
   showToast("Modification enregistrée ✓");
 }
@@ -2187,8 +2212,8 @@ function saveEdit() {
 function exportExcel() {
   try {
     const data = [
-      ["N°","MSISDN","NOM","FONCTION","DOTATION","SOCIETE","ZONE","MTRL","IMSI","REMARQUES"],
-      ...STATE.records.map(r => [r.id,r.msisdn,r.nom,r.fonction,r.dotation,r.societe,r.zone,r.mtrl,r.imsi,r.remarques])
+      ["N°","MSISDN","NOM","FONCTION","DOTATION","SOCIETE","ZONE","MTRL","IMSI","REMARQUES","CATEGORIE"],
+      ...STATE.records.map(r => [r.id,r.msisdn,r.nom,r.fonction,r.dotation,r.societe,r.zone,r.mtrl,r.imsi,r.remarques,categorie(r)])
     ];
     const ws = XLSX.utils.aoa_to_sheet(data);
     const wb = XLSX.utils.book_new();
@@ -5290,11 +5315,11 @@ function exportFiltered(filterKey, filterVal) {
   if (!data.length) { showToast("Aucune donnée à exporter","warn"); return; }
 
   // Construire le CSV/Excel
-  var headers = ["N°","MSISDN","NOM","FONCTION","DOTATION","SOCIETE","ZONE","MTRL","IMSI","REMARQUES"];
+  var headers = ["N°","MSISDN","NOM","FONCTION","DOTATION","SOCIETE","ZONE","MTRL","IMSI","REMARQUES","CATEGORIE"];
   var rows = [headers];
   data.forEach(function(r,i) {
     rows.push([r.id||i+1, r.msisdn, r.nom, r.fonction, r.dotation,
-               r.societe, r.zone, r.mtrl, r.imsi, r.remarques]);
+               r.societe, r.zone, r.mtrl, r.imsi, r.remarques, categorie(r)]);
   });
 
   // Utiliser SheetJS si disponible
@@ -5462,7 +5487,7 @@ try { applyTheme(); } catch(e) {}
 try { document.getElementById("login-screen").style.display = "flex"; } catch(e) {}
 </script>
 <div class="app-credit app-credit-main">© 2026 Serge ADON — Tous droits réservés</div>
-<script src="cloud-v3.js?v=13"></script>
+<script src="cloud-v3.js?v=14"></script>
 <script src="spaces.js?v=10"></script>
 <script src="operateur.js?v=2"></script>
 <script src="demandes.js?v=5"></script>
@@ -5473,7 +5498,7 @@ try { document.getElementById("login-screen").style.display = "flex"; } catch(e)
 <script src="anciens.js?v=1"></script>
 <script src="demandes-toutes.js?v=7"></script>
 <script src="acces.js?v=2"></script>
-<script src="fiche.js?v=3"></script>
+<script src="fiche.js?v=4"></script>
 <script src="tri.js?v=1"></script>
 <script src="puces.js?v=1"></script>
 <script src="mobile.js?v=4"></script>

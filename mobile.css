@@ -96,15 +96,16 @@
   #main-table tbody td { display:block; padding:0 !important; text-align:left !important; }
   #main-table tbody td::before { display:none; }
   #main-table tbody td:nth-child(3) { order:1; flex:1 1 0; min-width:0; font-weight:600; font-size:15px !important; color:var(--text); }
-  #main-table tbody td:nth-child(5) { order:2; flex:0 0 auto; font-size:14px !important; }
-  #main-table tbody td:nth-child(5)::after { content:" F"; font-weight:500; color:var(--muted); font-size:11px; }
+  #main-table tbody td:nth-child(6) { order:2; flex:0 0 auto; font-size:14px !important; }
+  #main-table tbody td:nth-child(6)::after { content:" F"; font-weight:500; color:var(--muted); font-size:11px; }
   #main-table tbody td:nth-child(2) { order:3; flex:1 0 100%; font-size:14px !important; color:var(--text) !important; font-weight:500 !important; letter-spacing:.02em; }
   #main-table tbody td:nth-child(4) { order:4; flex:1 0 100%; color:var(--muted) !important; font-size:13px !important; }
-  #main-table tbody td:nth-child(6) { order:5; }
-  #main-table tbody td:nth-child(7), #main-table tbody td:nth-child(8), #main-table tbody td:nth-child(1) { order:6; font-size:12px !important; color:var(--muted) !important; background:var(--s3); border-radius:6px; padding:2px 8px !important; }
+  #main-table tbody td.cat { order:5; font-size:12px !important; color:var(--text) !important; background:var(--s3); border-radius:6px; padding:2px 8px !important; }
+  #main-table tbody td:nth-child(7) { order:5; }
+  #main-table tbody td:nth-child(8), #main-table tbody td:nth-child(9), #main-table tbody td:nth-child(1) { order:6; font-size:12px !important; color:var(--muted) !important; background:var(--s3); border-radius:6px; padding:2px 8px !important; }
   #main-table tbody td:nth-child(1)::before { display:inline; content:"N° "; font:inherit; text-transform:none; letter-spacing:0; color:inherit; }
-  #main-table tbody td:nth-child(8):empty, #main-table tbody td:nth-child(7):empty { display:none; }
-  #main-table tbody td:nth-child(6) .badge { font-size:12px !important; padding:3px 8px; }
+  #main-table tbody td:nth-child(9):empty, #main-table tbody td:nth-child(8):empty { display:none; }
+  #main-table tbody td:nth-child(7) .badge { font-size:12px !important; padding:3px 8px; }
   #main-table tbody td:last-child { order:7; flex:1 0 100%; display:flex; justify-content:flex-end; gap:6px; margin-top:6px; padding-top:8px !important; border-top:1px solid var(--brd) !important; }
   #main-table tbody td:last-child .btn { margin:0 !important; }
 
@@ -216,11 +217,11 @@
   .m-filt-btn { font-size:13px !important; }
   .result-count { font-size:12px !important; }
   #main-table tbody td:nth-child(3) { font-size:14px !important; }
-  #main-table tbody td:nth-child(5) { font-size:13px !important; }
+  #main-table tbody td:nth-child(6) { font-size:13px !important; }
   #main-table tbody td:nth-child(2) { font-size:13px !important; }
   #main-table tbody td:nth-child(4) { font-size:12px !important; }
-  #main-table tbody td:nth-child(6) .badge { font-size:11px !important; }
-  #main-table tbody td:nth-child(7), #main-table tbody td:nth-child(8), #main-table tbody td:nth-child(1) { font-size:11px !important; }
+  #main-table tbody td:nth-child(7) .badge { font-size:11px !important; }
+  #main-table tbody td:nth-child(8), #main-table tbody td:nth-child(9), #main-table tbody td:nth-child(1) { font-size:11px !important; }
   .m-cards tbody td { font-size:12.5px !important; padding:4px 0 !important; }
   .m-cards tbody td::before { font-size:10px !important; }
   .sp-title { font-size:15px !important; }

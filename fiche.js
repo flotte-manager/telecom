@@ -34,8 +34,15 @@
   var _oe = openEditModal; openEditModal = function (u) {
     var r = STATE.records.find(function (x) { return x._uid === u; }), sel = document.getElementById("edit-dotation"), d = r && String(r.dotation || "");
     if (d && !Array.prototype.some.call(sel.options, function (o) { return o.value === d; })) sel.add(new Option(d, d));
-    return _oe.apply(this, arguments);
+    _oe.apply(this, arguments); catAuto();
   };
+  // Catégorie : « Automatique » montre ce que donne la fonction en cours de saisie
+  function catAuto() {
+    var f = document.getElementById("edit-fonction").value;
+    document.getElementById("edit-categorie").options[0].text = "Automatique : " + niveauFonction(isMissing(f) ? "" : f);
+  }
+  document.getElementById("edit-fonction").addEventListener("input", catAuto);
+  var _as = acSelect; acSelect = function (id) { _as.apply(this, arguments); if (id === "edit-fonction") catAuto(); };
 
   // ── Menu ⋮ : la suppression est rangée ici pour éviter les clics par erreur ──
   var menu = null;
@@ -59,17 +66,26 @@
   // ── Listes de choix (société, fonction, zone…) ──
   function plat(v) { return String(v || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().replace(/Œ/g, "OE").replace(/\s+/g, " ").trim(); }
   // Les six niveaux de fonctions. La première règle qui correspond l'emporte.
-  var NIVEAUX = ["Holding", "Comité exécutif", "Comité de direction", "Responsables agents de maîtrise", "Agents de maîtrise", "Ouvriers"];
+  var NIVEAUX = ["Holding", "Comité exécutif", "Comité de direction", "Responsables agents de maîtrise", "Agents de maîtrise", "Ouvriers", "À classer"];
+  // Le métier de la personne passe avant le titre de celui qu'elle sert : « Chauffeur du PDG » est un ouvrier.
   function niveau(f) {
-    var k = plat(f);
+    var k = plat(f).replace(/’/g, "'");
+    if (!/[A-Z]{2}/.test(k)) return 6;
     if (/^SECRETAIRE GENERAL/.test(k)) return 1;
-    if (/^(ASS|SECRETAIRE|CHARGE)/.test(k)) return 4;
+    if (/^CHEF(FE)? D ?'? ?EQUIPE|^CHEF EQUIPE/.test(k)) return 4;
+    var chef = /^(RESPONS|RESP\b|RRH|RAF\b|CHEF|COND\w+ (DE |DES )?TRAV|SUPERVIS|COORD|INGENIEUR|MANAGER)/.test(k);
+    if (/^(ASS|SECRETAIRE|CHARGE|ADJOINTE? AU)/.test(k) || (!chef && /\b(ASSISTANTE?|SECRETAIRE)\b/.test(k))) return 4;
+    if (!chef && /\b(CHAUFFEUR|COURSIER|CUISINI\w+|GARDE|GARDIEN\w*|VIGILE|JARDINIER|MAJORDOME|NOUNOU|MENAGE|MENAGERE|SERVEU\w+|INTENDANTE?)\b/.test(k)) return 5;
+    if (/^(OUVRIER|MANOEUVRE|MACON|FERRAILLEUR|COFFREUR|SOUDEUR|MECANICIEN|ELECTRICIEN|PLOMBIER|PEINTRE|CONDUCTEUR D.?ENGIN|MAGASIN|POINTEUR|AGENT D.?ENTRETIEN|POMPISTE|OPERATEUR|AIDE\b)/.test(k)) return 5;
+    if (chef) return 3;
     if (/\b(PDG|PCA|PRESIDENTE?|HOLDING)\b/.test(k)) return 0;
     if (/\b(DG|DGA|SG|DEX)\b|\bDIRECT(EUR|RICE) (GENERAL|EXECUTI)/.test(k)) return 1;
     if (/^DIRECT(EUR|RICE)|\b(DAF|DAAF|DRH|DSI|DP)\b/.test(k)) return 2;
-    if (/^(OUVRIER|MANOEUVRE|MACON|FERRAILLEUR|COFFREUR|SOUDEUR|MECANICIEN|ELECTRICIEN|PLOMBIER|PEINTRE|CHAUFFEUR|CONDUCTEUR D.?ENGIN|MAGASIN|POINTEUR|GARDIEN|VIGILE|AGENT D.?ENTRETIEN|POMPISTE|COURSIER|CUISINIER|OPERATEUR|AIDE\b)/.test(k)) return 5;
-    if (/^(RESPONS|RRH|RAF|CHEF|CONDU\w+ (DE |DES )?TRAV|SUPERVIS|COORDINAT|INGENIEUR|MANAGER)|\bRESPONSABLE\b/.test(k) && !/ADJOINT AU/.test(k)) return 3;
-    return 4;
+    if (/\bRESPONSABLES?\b|\bRESP\b|\bCHEF(FE)? DE PROJET/.test(k) && !/ADJOINTE? AU/.test(k)) return 3;
+    // Métiers de bureau, de contrôle et techniques : par leur nom, ou par la forme du premier mot (…ien, …eur, …iste, …ier)
+    if (/^(COMPTAB|AGENT\b|COMMIS\b|ARCHI|REFER[AE]NT|MAITRE\b|COLLECT|CONSULTANT|ERP\b|RELAIS\b|HRBP|TALENT|CDG\b|ACD\b|FINANCE|GESTION|SUIVI\b|RECEPTION|REMISE DE CHEQUE|EMETTEUR|PROJECT MANAG|TECHNIC|INFORMATI|CONTROL|GEOMETRE|TOPOGRAPHE)/.test(k)) return 4;
+    if (/^\w+(IENNE|IEN|EUR|EUSE|RICE|ISTE|IERE?|AIRE)\b/.test(k)) return 4;
+    return 6; // vide ou incompréhensible : on ne devine pas
   }
   window.niveauFonction = function (f) { return NIVEAUX[niveau(f)]; };
   // Métiers de terrain toujours proposés, même si personne ne les porte encore

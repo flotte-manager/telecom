@@ -43,6 +43,7 @@
   #view-db .tbl-wrap-scroll { max-height:calc(100vh - 240px) !important; min-height:300px; }
   #main-table td { padding:6px 8px !important; }
   #main-table thead th { padding:8px !important; }
+  #main-table td.cat { min-width:120px; }
 }
 @media (min-width:721px) and (max-width:1180px) {
   .filters { flex-wrap:wrap; }

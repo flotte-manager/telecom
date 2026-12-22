@@ -47,7 +47,7 @@ SB.auth.onAuthStateChange(function (_ev, session) { SB_TOKEN = session ? session
 function sbToken() { return SB_TOKEN || DB_CONFIG.key; }
 
 // ─── Conversion lignes Supabase ⇄ objets de l'app ─────────────────
-var REC_FIELDS = ["id", "msisdn", "nom", "fonction", "dotation", "societe", "zone", "mtrl", "imsi", "remarques"];
+var REC_FIELDS = ["id", "msisdn", "nom", "fonction", "dotation", "societe", "zone", "mtrl", "imsi", "remarques", "categorie"];
 var REQ_FIELDS = ["date", "action", "msisdn", "nom", "fonction", "dotation", "societe", "zone", "imsi",
                   "motif", "rh_name", "rh_company", "status"];
 var JRN_FIELDS = ["date", "type", "msisdn", "nom", "fonction", "dotation", "societe", "zone", "motif", "admin"];
