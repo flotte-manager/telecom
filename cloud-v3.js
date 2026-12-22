@@ -363,10 +363,16 @@ async function loadRHUsers() {
   } catch (e) { console.warn("loadRHUsers", e); }
 }
 
+// Mot de passe facile à lire et à taper : deux mots courants et trois chiffres (ex. Mot-Mot-000), tirés au hasard
+var MOTS_MDP = ("Soleil Mangue Ananas Papaye Banane Citron Orange Cacao Coco Avocat Tomate Gombo Piment Arachide Miel Sucre Lagune Riviere Montagne Foret Savane Plage Ocean Nuage Pluie Etoile Lune Matin Jardin Village Maison Fenetre Table Lampe Tambour Guitare Balafon Musique Danse Chanson Lion Elephant Girafe Gazelle Tortue Pigeon Perroquet Dauphin Baleine Papillon Abeille Cheval Mouton Lapin Zebre Panthere Rouge Jaune Violet Bleu Argent Bronze Cuivre Diamant Perle Bateau Voiture Camion Avion Velo Moteur Route Pont Tunnel Chantier Marteau Brique Ciment Crayon Cahier Livre Stylo Journal Photo Horloge Ballon Stade Victoire Equipe Champion Marche Panier Chapeau Chemise Sandale Bijou Cadeau Sourire Courage Bonheur").split(" ");
+function hasard(n) { // tirage uniforme de 0 à n - 1
+  var a = new Uint32Array(1), max = Math.floor(4294967296 / n) * n;
+  do crypto.getRandomValues(a); while (a[0] >= max);
+  return a[0] % n;
+}
 function genPassword() {
-  var c = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
-  var a = new Uint32Array(10); crypto.getRandomValues(a);
-  return "Flotte-" + Array.from(a).map(function (n) { return c[n % c.length]; }).join("");
+  var i = hasard(MOTS_MDP.length), j = hasard(MOTS_MDP.length - 1); if (j >= i) j++;
+  return MOTS_MDP[i] + "-" + MOTS_MDP[j] + "-" + (100 + hasard(900));
 }
 
 renderUsers = function () {
@@ -422,6 +428,7 @@ createUser = async function () {
   var pwInput = document.getElementById("new-user-password");
   var password = pwInput.value.trim() || genPassword();
   if (!name || !email) { showUserMsg("Nom et email obligatoires", "red"); return; }
+  if (!company) { showUserMsg("Choisissez la société", "red"); return; }
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { showUserMsg("Adresse email invalide", "red"); return; }
   if (password.length < 8) { showUserMsg("Mot de passe : 8 caractères minimum (ou laissez vide)", "red"); return; }
   try {
@@ -430,6 +437,7 @@ createUser = async function () {
     await loadRHUsers(); renderUsers();
     ["new-user-name", "new-user-login", "new-user-password"].forEach(function (id) { document.getElementById(id).value = ""; });
     showCredentials(name, email, password);
+    if (window.AccesRH) AccesRH.traitee(name, email);
   } catch (e) { showUserMsg("❌ " + e.message, "red"); }
 };
 

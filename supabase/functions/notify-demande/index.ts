@@ -90,10 +90,13 @@ Deno.serve(async (req) => {
       `<tr><td style="padding:4px 12px 4px 0;color:#6b7280">${esc(k)}</td><td style="padding:4px 0"><b>${esc(v)}</b></td></tr>`
     ).join("");
   const appUrl = Deno.env.get("APP_URL") || DEFAULT_APP_URL;
+  // Demande d'accès : le bouton ouvre le formulaire de création de compte déjà rempli.
+  const lien = new URL(appUrl);
+  if (isAcces) lien.searchParams.set("acces", uid);
   const html = `<div style="font-family:Arial,sans-serif;font-size:14px;color:#111">
 <p>Une nouvelle demande vient d'être enregistrée dans Flotte Manager.</p>
 <table>${rows}</table>
-<p><a href="${esc(appUrl)}">Ouvrir Flotte Manager</a></p>
+<p><a href="${esc(lien.href)}" style="display:inline-block;background:#15803d;color:#fff;padding:10px 18px;border-radius:6px;text-decoration:none;font-weight:bold">${isAcces ? "Créer son compte" : "Ouvrir Flotte Manager"}</a></p>
 </div>`;
 
   const to = (Deno.env.get("NOTIFY_TO") || DEFAULT_TO).split(",").map((s) => s.trim()).filter(Boolean);

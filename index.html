@@ -753,15 +753,16 @@
         <!-- Ajout manuel -->
         <div class="card" style="margin-bottom:16px">
           <div style="font-weight:700;color:var(--yellow);font-size:12px;text-transform:uppercase;letter-spacing:1px;margin-bottom:14px">➕ Ajouter un compte RH manuellement</div>
+          <div id="acces-demande" class="info-box" style="display:none;margin-bottom:12px"></div>
           <div id="user-msg" class="alert-box" style="display:none"></div>
           <div class="grid-2">
-            <div class="field"><div class="lbl">Nom & Prénoms <span class="lbl-req">*</span></div><input type="text" id="new-user-name" placeholder="Jean Kouassi"></div>
-            <div class="field"><div class="lbl">Email <span class="lbl-req">*</span></div><input type="email" id="new-user-login" placeholder="jean.kouassi@exemple.com"></div>
+            <div class="field"><div class="lbl">Nom & Prénoms <span class="lbl-req">*</span></div><input type="text" id="new-user-name" autocomplete="off"></div>
+            <div class="field"><div class="lbl">Email <span class="lbl-req">*</span></div><input type="email" id="new-user-login" autocomplete="off"></div>
             <div class="field">
               <div class="lbl">Société <span class="lbl-req">*</span></div>
               <select id="new-user-company"><option>ADRESS IMMO</option><option>AXE DECO</option><option>BSTEEL</option><option>BWOOD</option><option>CONSIEGERIE +</option><option>EKACICO</option><option>GRAVEL IVOIRE</option><option>LA SIGNATURE &amp; CO</option><option>MAITRE JARDIN</option><option selected>PORTEO BTP</option><option>PORTEO BTP GABON</option><option>PORTEO GROUP</option><option>PORTEO IMMOBILIER</option><option>PORTEO SA</option><option>TECHNIC-BETON</option><option value="__GPS__">CELLULE CONTRÔLE (SIM GPS uniquement)</option></select>
             </div>
-            <div class="field"><div class="lbl">Mot de passe <span class="lbl-req">*</span></div><input type="text" id="new-user-password" placeholder="Ex: MotDePasse2025!"></div>
+            <div class="field"><div class="lbl">Mot de passe <span class="lbl-req">*</span></div><input type="text" id="new-user-password" autocomplete="off"><div id="mdp-choix" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px"></div></div>
           </div>
           <button class="btn btn-green" style="padding:10px 24px;margin-top:4px" onclick="createUser()">✓ Créer le compte</button>
         </div>
@@ -3842,9 +3843,14 @@ function doPrintFiche() {
   if (rec) buildAndPreviewFiche(rec, true);
 }
 
+// La fiche porte le nom de l'opérateur ouvert (les images intégrées ne sont pas touchées)
+function ficheOperateur(h) {
+  return OPERATEUR === "Orange" ? h.replace(/(data:image[^"']*)|MTN/g, (m, img) => img || "Orange") : h;
+}
+
 // ── Construire le HTML de la fiche et l'afficher en aperçu ──
 function buildAndPreviewFiche(rec, autoPrint) {
-  FICHE_HTML = buildFicheHTML(rec);
+  FICHE_HTML = ficheOperateur(buildFicheHTML(rec));
 
   const frame = document.getElementById("fiche-preview-frame");
   const noSel = document.getElementById("print-no-selection");
@@ -3865,7 +3871,10 @@ function buildAndPreviewFiche(rec, autoPrint) {
     previewContent = FICHE_HTML;
   }
 
-  frame.innerHTML = previewContent;
+  // Shadow DOM : les styles de la fiche (page A4) ne touchent plus le reste de l'application
+  const root = frame.shadowRoot || frame.attachShadow({ mode: "open" });
+  root.innerHTML = '<div class="corps">' + previewContent
+    .replace(/html,body\{[^}]*\}/g, "").replace(/(^|[\s}])body\{/g, "$1.corps{") + "</div>";
   frame.style.display = "block";
   noSel.style.display = "none";
 
@@ -3894,16 +3903,15 @@ function doActionPrint(action) {
         setTimeout(function(){ w.focus(); w.print(); }, 400);
       };
     } else {
-      // Fallback : impression via CSS @media print sur la page courante
-      const printDiv = document.createElement("div");
-      printDiv.id = "_print_overlay";
-      printDiv.style.cssText = "position:fixed;inset:0;z-index:99999;background:#fff;overflow:auto";
-      printDiv.innerHTML = FICHE_HTML;
-      document.body.appendChild(printDiv);
-      setTimeout(function(){
-        window.print();
-        setTimeout(function(){ document.body.removeChild(printDiv); }, 1000);
-      }, 300);
+      // Nouvel onglet bloqué : imprimer depuis un cadre caché, sans toucher à l'application
+      const f = document.createElement("iframe");
+      f.style.cssText = "position:fixed;left:-9999px;top:0;width:210mm;height:297mm;border:0";
+      f.onload = function() {
+        f.contentWindow.onafterprint = function() { setTimeout(function() { f.remove(); }, 500); };
+        setTimeout(function() { f.contentWindow.focus(); f.contentWindow.print(); }, 300);
+      };
+      f.src = u;
+      document.body.appendChild(f);
     }
     setTimeout(()=>URL.revokeObjectURL(u), 30000);
   }
@@ -3963,7 +3971,7 @@ function doActionPrint(action) {
 
 </head>
 <body>
-${buildFicheWordHTML(rec)}
+${ficheOperateur(buildFicheWordHTML(rec))}
 </body>
 </html>`;
     const blob = new Blob([wordContent], {type:"application/msword;charset=utf-8"});
@@ -5434,7 +5442,7 @@ try { applyTheme(); } catch(e) {}
 try { document.getElementById("login-screen").style.display = "flex"; } catch(e) {}
 </script>
 <div class="app-credit app-credit-main">© 2026 Serge ADON — Tous droits réservés</div>
-<script src="cloud-v3.js?v=11"></script>
+<script src="cloud-v3.js?v=12"></script>
 <script src="spaces.js?v=10"></script>
 <script src="operateur.js?v=2"></script>
 <script src="demandes.js?v=5"></script>
@@ -5443,7 +5451,9 @@ try { document.getElementById("login-screen").style.display = "flex"; } catch(e)
 <script src="courriers.js?v=3"></script>
 <script src="points.js?v=4"></script>
 <script src="anciens.js?v=1"></script>
-<script src="demandes-toutes.js?v=5"></script>
+<script src="demandes-toutes.js?v=6"></script>
+<script src="acces.js?v=1"></script>
+<script src="fiche.js?v=1"></script>
 <script src="puces.js?v=1"></script>
 <script src="mobile.js?v=4"></script>
 </body>

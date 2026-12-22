@@ -86,7 +86,7 @@
     f.querySelectorAll("button").forEach(function (b) { b.onclick = function () { FILTRE = b.dataset.op; renderPending(); }; });
     // Un mail par opérateur ; Orange passe aussi par courrier
     var m = $("dt-mails"), vus = shown(), choisis = vus.filter(function (x) { return SEL.has(x.k); });
-    var liste = function (op) { var l = (choisis.length ? choisis : vus.filter(function (x) { return !dejaEnvoye(x.r); })); return l.filter(function (x) { return x.op === op; }); };
+    var liste = function (op) { var l = (choisis.length ? choisis : vus.filter(function (x) { return !dejaEnvoye(x.r); })); return l.filter(function (x) { return x.op === op && x.r.action !== "ACCES"; }); };
     m.innerHTML = '<button class="btn btn-yellow" style="font-size:13px" data-remp="1">Remplacer une puce</button>' + OPS.map(function (op) {
       var c = liste(op).length;
       return c ? '<button class="btn btn-dark" style="font-size:12px" data-mail="' + op + '">Mail ' + op + " (" + c + (choisis.length ? " choisie" + (c > 1 ? "s" : "") : "") + ")</button>" : "";
@@ -100,7 +100,7 @@
   function lettres(t) { return shown().filter(function (x) { return x.op === "Orange" && Courriers.type(x.r) === t; }).map(function (x) { return x.r; }); }
   function lettre(k) { var x = get(k); if (x) Courriers.ouvrir(Courriers.type(x.r), [x.r]); }
 
-  var CLR = { AJOUT: "var(--green)", RETRAIT: "var(--red)", DOTATION: "var(--yellow)", REMPLACEMENT: "var(--blue)" }, LBL = { AJOUT: "Ajout", RETRAIT: "Retrait", DOTATION: "Dotation", REMPLACEMENT: "Remplacement" };
+  var CLR = { AJOUT: "var(--green)", RETRAIT: "var(--red)", DOTATION: "var(--yellow)", REMPLACEMENT: "var(--blue)" }, LBL = { AJOUT: "Ajout", RETRAIT: "Retrait", DOTATION: "Dotation", REMPLACEMENT: "Remplacement", ACCES: "Accès" };
   function dot(r) { var d = parseInt(r.dotation, 10); return isNaN(d) ? "" : d.toLocaleString("fr-FR") + " FCFA"; }
   function peutDot(r) { return r.action === "AJOUT" || r.action === "DOTATION"; }
 
@@ -111,12 +111,12 @@
     var l = shown();
     var carte = function (x) {
       var r = x.r, c = CLR[r.action] || "var(--blue)", att = r.status === "PENDING_FACTURE";
-      var fields = [["MSISDN", r.msisdn], ["Nom", r.nom], ["Fonction", r.fonction], ["Dotation", dot(r)], ["Société", r.societe], ["Zone", r.zone], [r.action === "REMPLACEMENT" ? "Nouvelle puce" : "IMSI", r.imsi]].filter(function (f) { return f[1]; });
+      var fields = [["MSISDN", r.msisdn], ["Nom", r.nom], ["Fonction", r.fonction], ["Dotation", dot(r)], ["Société", r.societe], [r.action === "ACCES" ? "E-mail" : "Zone", r.zone], [r.action === "REMPLACEMENT" ? "Nouvelle puce" : "IMSI", r.imsi]].filter(function (f) { return f[1]; });
       return '<div class="req-card ' + x.op + '" data-k="' + esc(x.k) + '"><div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:8px;margin-bottom:8px">' +
         '<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><input type="checkbox" class="dt-chk" aria-label="Choisir cette demande" data-k="' + esc(x.k) + '"' + (SEL.has(x.k) ? " checked" : "") + ">" + badge(x.op) + '<span class="badge" style="color:' + c + ";border:1px solid " + c + '">' + esc(LBL[r.action] || r.action) + "</span>" +
         '<span style="font-size:12px;color:var(--muted)">' + esc(r.date) + " · " + esc(r.rh_name) + (r.rh_company ? " (" + esc(r.rh_company) + ")" : "") + "</span></div>" +
         '<div class="dt-act">' + (x.op === "Orange" && Courriers.type(r) ? '<button class="btn btn-yellow btn-sm" data-a="lettre">Faire le courrier</button>' : "") + (peutDot(r) ? '<button class="btn btn-dark btn-sm" data-a="dot">Dotation</button>' : "") +
-        (r.action === "REMPLACEMENT" ? Puces.boutons(x) : '<button class="btn btn-green btn-sm" data-a="ok">' + (att ? "Forcer l'approbation" : "Approuver") + "</button>") + '<button class="btn btn-red btn-sm" data-a="non">' + (r.action === "REMPLACEMENT" ? "Annuler" : "Rejeter") + '</button></div></div>' +
+        (r.action === "REMPLACEMENT" ? Puces.boutons(x) : '<button class="btn btn-green btn-sm" data-a="ok">' + (r.action === "ACCES" ? "Créer le compte" : att ? "Forcer l'approbation" : "Approuver") + "</button>") + '<button class="btn btn-red btn-sm" data-a="non">' + (r.action === "REMPLACEMENT" ? "Annuler" : "Rejeter") + '</button></div></div>' +
         '<div class="req-fields">' + fields.map(function (f) { return '<div class="req-field"><div class="req-field-lbl">' + f[0] + '</div><div class="req-field-val">' + esc(f[1]) + "</div></div>"; }).join("") + "</div>" +
         (r.motif ? '<div class="dt-note">' + esc(r.motif) + "</div>" : "") +
         (att ? '<div class="dt-note">En attente de la facture ' + x.op + " : validée automatiquement à l'import de la facture.</div>" : "") + "</div>";
@@ -179,6 +179,8 @@
   async function approuver(k, lot) {
     var x = get(k); if (!x) return;
     if (x.r.action === "REMPLACEMENT") return Puces.valider(x);
+    // Demande d'accès : on crée le compte, la demande se retire ensuite toute seule
+    if (x.r.action === "ACCES") { if (!lot) AccesRH.ouvrir(x.r); return false; }
     var fait = x.op === OPERATEUR ? await _do(x.r) : await chezAutre(x, function () { return appliquer(x); }, "Demande " + x.op + " approuvée");
     // Orange : la demande approuvée ouvre tout de suite son courrier
     if (!lot && fait !== false && x.op === "Orange" && Courriers.type(x.r)) Courriers.ouvrir(Courriers.type(x.r), [x.r]);
