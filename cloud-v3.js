@@ -390,14 +390,26 @@ renderUsers = function () {
   }).join("");
 };
 
+function outlookCredentials(email, text) {
+  var url = "https://outlook.office.com/mail/deeplink/compose?to=" + encodeURIComponent(email) +
+    "&subject=" + encodeURIComponent("Vos accès à Flotte Manager") + "&body=" + encodeURIComponent(text);
+  return window.open(url, "_blank");
+}
+
 function showCredentials(name, email, password) {
-  var text = "Bonjour " + name + ",\n\nVoici vos accès à l'application Flotte Manager :\n" +
-    "Lien : " + location.origin + location.pathname + "\nEmail : " + email + "\nMot de passe : " + password +
-    "\n\nMerci de ne pas partager ces informations.";
+  var base = location.origin + location.pathname;
+  var text = "Bonjour " + name + ",\n\nVotre accès à l'application Flotte Manager est prêt.\n\n" +
+    "Lien : " + base + "\nEmail : " + email + "\nMot de passe : " + password +
+    "\n\nPour vous connecter : ouvrez le lien, saisissez votre email et votre mot de passe, puis cliquez sur « Connexion ».\n" +
+    "Guide en images : " + base + "guide-connexion.png" +
+    "\n\nMerci de ne pas partager ces informations.\n\nCordialement,\n" + ((STATE.auth && STATE.auth.name) || "L'administrateur");
   var el = document.getElementById("user-msg");
   el.className = "alert-box alert-green"; el.style.display = "block";
   el.innerHTML = "✓ Compte prêt. Transmettez ces accès à la personne :<pre style='white-space:pre-wrap;margin:8px 0;font-size:12px'>" +
-    esc(text) + "</pre><button class='btn btn-dark btn-sm' id='copy-cred-btn'>📋 Copier le message</button>";
+    esc(text) + "</pre><button class='btn btn-yellow btn-sm' id='ol-cred-btn'>📨 Envoyer avec Outlook</button> <button class='btn btn-dark btn-sm' id='copy-cred-btn'>📋 Copier le message</button>";
+  document.getElementById("ol-cred-btn").onclick = function () { outlookCredentials(email, text); };
+  // Ouvre directement le mail prêt dans Outlook (si le navigateur bloque la fenêtre, le bouton reste disponible).
+  if (!outlookCredentials(email, text)) showToast("Cliquez sur « Envoyer avec Outlook » pour envoyer les accès", "warn");
   document.getElementById("copy-cred-btn").onclick = function () {
     navigator.clipboard && navigator.clipboard.writeText(text).then(function () { showToast("📋 Copié"); });
   };
