@@ -279,16 +279,20 @@
     var tot = totalOf(f, md), n = 0, ce = editable ? ' contenteditable="true"' : "";
     var h = '<div class="pt-titre"' + (editable ? ' data-edit="titre" data-f="' + f.id + '" data-raw="' + esc(f.titre) + '" contenteditable="true"' : "") + ">" + esc(fill(f.titre)) + "</div>";
     h += '<table class="pt-tbl"><thead><tr><th>N°</th>' + f.cols.map(function (c) { return "<th>" + esc(c) + "</th>"; }).join("") + "</tr></thead><tbody>";
+    // Le compte de la 1re ligne de montant vaut pour tous les sites au-dessus : une seule cellule fusionnée
+    var nf = 0, cpt = f.liste.length && f.rows[0] ? normC(f.rows[0].compte) : "";
+    if (cpt) while (f.rows[nf] && normC(f.rows[nf].compte) === cpt) nf++;
+    var celCpt = nf ? '<td rowspan="' + (f.liste.length + nf) + '" class="pt-cpt" style="text-align:center;vertical-align:middle;font-weight:700"' + ce + ' data-edit="row" data-f="' + f.id + '" data-i="0" data-k="compte" data-n="' + nf + '" data-raw="' + esc(f.rows[0].compte) + '">' + esc(fill(f.rows[0].compte)) + "</td>" : "";
     f.liste.forEach(function (l, i) {
       n++;
-      h += "<tr><td class=\"c\">" + n + "</td><td" + ce + ' data-edit="liste" data-f="' + f.id + '" data-i="' + i + '" data-k="0">' + esc(fill(l[0])) + "</td><td></td><td" + ce + ' data-edit="liste" data-f="' + f.id + '" data-i="' + i + '" data-k="1">' + esc(l[1]) + "</td><td></td><td></td>" +
+      h += "<tr><td class=\"c\">" + n + "</td><td" + ce + ' data-edit="liste" data-f="' + f.id + '" data-i="' + i + '" data-k="0">' + esc(fill(l[0])) + "</td><td></td><td" + ce + ' data-edit="liste" data-f="' + f.id + '" data-i="' + i + '" data-k="1">' + esc(l[1]) + "</td>" + (nf ? (i === 0 ? celCpt : "") : "<td></td>") + "<td></td>" +
         (editable ? '<td class="pt-x"><button data-del="liste" data-f="' + f.id + '" data-i="' + i + '" title="Supprimer">×</button></td>' : "") + "</tr>";
     });
     f.rows.forEach(function (r, i) {
       var a = amountOf(f, i, md);
       n = f.liste.length ? n : n + 1;
       h += "<tr class=\"pt-amt\"><td class=\"c\">" + (f.liste.length ? "" : n) + "</td>" +
-        ["site", "type", "tel", "compte"].map(function (k) { var tl = k === "tel" ? telOf(f, i, md) : null;
+        ["site", "type", "tel", "compte"].map(function (k) { if (k === "compte" && i < nf) return ""; var tl = k === "tel" ? telOf(f, i, md) : null;
           if (tl && tl.src) return "<td" + ce + ' data-edit="tel" data-f="' + f.id + '" data-i="' + i + '"' + (editable ? ' title="' + (tl.src === "facture" ? "Lu sur la facture" : "Corrigé à la main pour ce mois ; videz la case pour revenir à la facture") + '"' : "") + ">" + esc(tl.v) + "</td>";
           return "<td" + ce + ' data-edit="row" data-f="' + f.id + '" data-i="' + i + '" data-k="' + k + '" data-raw="' + esc(r[k]) + '">' + esc(fill(r[k])) + "</td>"; }).join("") +
         '<td class="num">' + (editable
@@ -370,7 +374,7 @@
         }
         if (el.dataset.edit === "titre") f.titre = v;
         else if (el.dataset.edit === "liste") f.liste[+el.dataset.i][+el.dataset.k] = v;
-        else f.rows[+el.dataset.i][el.dataset.k] = v;
+        else for (var j = 0; j < (+el.dataset.n || 1); j++) f.rows[+el.dataset.i + j][el.dataset.k] = v;
         saveCfg(); render();
       };
       el.onkeydown = function (e) { if (e.key === "Enter") { e.preventDefault(); el.blur(); } };
@@ -424,8 +428,10 @@
       ".pt-tbl{width:100%;border-collapse:collapse;font-size:12px}.pt-tbl th,.pt-tbl td{border:1px solid #000;padding:5px 7px;text-align:left}" +
       ".pt-tbl th{background:#d9d9d9;font-weight:700}.pt-tbl td.c{text-align:center}.pt-tbl td.num{text-align:right;white-space:nowrap}" +
       ".pt-total td{font-weight:700;background:#f2f2f2}.pt-total td.num{font-size:13px}" +
-      ".pt-sign{display:flex;justify-content:space-between;margin-top:26px}.pt-sign div{width:40%;border:1px solid #000;height:90px;padding:6px 8px;font-weight:700;font-size:12px;text-align:center}";
-    var body = list.map(function (f) { return '<div class="pg">' + ficheHTML(f, md, false) + "</div>"; }).join("");
+      ".pt-sign{display:flex;justify-content:space-between;margin-top:26px}.pt-sign div{width:40%;border:1px solid #000;height:90px;padding:6px 8px;font-weight:700;font-size:12px;text-align:center}" +
+      // Fiche longue : lignes resserrées pour tenir sur une page (la cellule du compte reste entière)
+      ".long .pt-titre{margin:0 0 8px}.long .pt-tbl{font-size:11px;line-height:13px}.long .pt-tbl th,.long .pt-tbl td{padding:1.5px 6px}.long .pt-sign{margin-top:12px}.long .pt-sign div{height:72px}";
+    var body = list.map(function (f) { return '<div class="pg' + (f.liste.length + f.rows.length > 18 ? " long" : "") + '">' + ficheHTML(f, md, false) + "</div>"; }).join("");
     var w = window.open("", "_blank");
     if (!w) { alert("Autorise les fenêtres pop-up pour imprimer."); return; }
     w.document.write("<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>Points " + esc(labels().MOIS.toLowerCase() + " " + labels().AN) + "</title><style>" + css + "</style></head><body>" + body + "</body></html>");
