@@ -78,9 +78,11 @@
   window.addEventListener("scroll", fermer, true);
 
   // ── Listes de choix (société, fonction, zone…) ──
-  function plat(v) { return String(v || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().replace(/\s+/g, " ").trim(); }
+  function plat(v) { return String(v || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().replace(/Œ/g, "OE").replace(/\s+/g, " ").trim(); }
   // Fonctions : les plus courantes d'abord, une seule fois chacune malgré les majuscules et les accents
-  var TOUJOURS = ["Ouvrier"]; // proposées en haut de liste même si personne ne les porte encore
+  // Métiers de terrain, toujours proposés juste après les 10 fonctions les plus courantes
+  var TERRAIN = ["Ouvrier", "Manœuvre", "Maçon", "Ferrailleur", "Coffreur", "Soudeur", "Mécanicien", "Électricien", "Plombier", "Peintre",
+    "Conducteur d'engins", "Chauffeur", "Magasinier", "Pointeur", "Gardien", "Agent d'entretien"];
   var _gu = getUnique; getUnique = function (champ) {
     if (champ !== "fonction") return _gu.apply(this, arguments);
     var g = {};
@@ -88,8 +90,10 @@
       var v = String(r.fonction || "").trim(); if (!v || isMissing(v)) return;
       var k = plat(v), e = g[k] = g[k] || { n: 0, v: {} }; e.n++; e.v[v] = (e.v[v] || 0) + 1;
     });
-    TOUJOURS.forEach(function (v) { var k = plat(v), e = g[k] = g[k] || { n: 0, v: {} }; e.n += 1000; if (!Object.keys(e.v).length) e.v[v] = 1; });
-    return Object.keys(g).sort(function (a, b) { return g[b].n - g[a].n || a.localeCompare(b); }).map(function (k) {
+    var ordre = Object.keys(g).sort(function (a, b) { return g[b].n - g[a].n || a.localeCompare(b); });
+    var tete = ordre.slice(0, 10), base = TERRAIN.map(plat).filter(function (k) { return tete.indexOf(k) < 0; });
+    TERRAIN.forEach(function (v) { var k = plat(v); if (!g[k]) { g[k] = { n: 0, v: {} }; g[k].v[v] = 1; } });
+    return tete.concat(base, ordre.slice(10).filter(function (k) { return base.indexOf(k) < 0; })).map(function (k) {
       var e = g[k].v; return Object.keys(e).sort(function (a, b) { return e[b] - e[a]; })[0];
     });
   };
