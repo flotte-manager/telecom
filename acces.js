@@ -3,7 +3,7 @@
 //  • Le bouton de l'e-mail (?acces=<uid>) ouvre « Utilisateurs RH »
 //    avec nom, e-mail et société déjà remplis.
 //  • Même chose depuis « Demandes », bouton « Créer le compte ».
-//  • Des mots de passe faciles à retenir sont proposés (genPassword).
+//  • Des mots de passe provisoires solides sont proposés (genPassword).
 //  • Une fois le compte créé, la demande est retirée de la liste.
 // ════════════════════════════════════════════════════════════════
 (function () {
@@ -24,7 +24,7 @@
   function proposer() {
     var z = $("mdp-choix"); if (!z) return;
     z.innerHTML = "";
-    [genPassword(), genPassword(), genPasswordMots()].forEach(function (m) { z.appendChild(bouton(m)); });
+    [genPassword(), genPassword(), genPassword()].forEach(function (m) { z.appendChild(bouton(m)); });
     var autres = document.createElement("button");
     autres.type = "button"; autres.className = "btn btn-dark btn-sm"; autres.textContent = "Autres";
     autres.onclick = proposer; z.appendChild(autres);

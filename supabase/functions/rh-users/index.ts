@@ -1,5 +1,6 @@
 // Gestion des comptes RH — réservé à l'administrateur.
 // Actions : list | create | delete | set_password
+// mdp_provisoire : l'appli impose un nouveau mot de passe à la prochaine connexion.
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 
 const CORS = {
@@ -49,9 +50,9 @@ Deno.serve(async (req) => {
     const company = String(body.company || "").trim();
     const role = body.role === "admin" ? "admin" : body.role === "gps" ? "gps" : "rh";
     if (!email || !name || (role === "rh" && !company)) return json({ error: "Nom, email et société obligatoires" }, 400);
-    if (password.length < 8) return json({ error: "Mot de passe trop court (8 caractères minimum)" }, 400);
+    if (password.length < 10) return json({ error: "Mot de passe trop court (10 caractères minimum)" }, 400);
     const { data: created, error } = await admin.auth.admin.createUser({
-      email, password, email_confirm: true, user_metadata: { name, company },
+      email, password, email_confirm: true, user_metadata: { name, company, mdp_provisoire: true },
     });
     if (error) {
       const msg = /already/i.test(error.message) ? "Cet email a déjà un compte" : error.message;
@@ -79,8 +80,8 @@ Deno.serve(async (req) => {
   if (action === "set_password") {
     const id = String(body.user_id || "");
     const password = String(body.password || "");
-    if (!id || password.length < 8) return json({ error: "Mot de passe trop court (8 caractères minimum)" }, 400);
-    const { error } = await admin.auth.admin.updateUserById(id, { password });
+    if (!id || password.length < 10) return json({ error: "Mot de passe trop court (10 caractères minimum)" }, 400);
+    const { error } = await admin.auth.admin.updateUserById(id, { password, user_metadata: { mdp_provisoire: true } });
     if (error) return json({ error: error.message }, 500);
     return json({ ok: true });
   }

@@ -803,7 +803,7 @@
         <div style="margin-bottom:20px">
           <div style="font-weight:700;color:var(--dim);font-size:11px;text-transform:uppercase;letter-spacing:1px;margin-bottom:10px">🔐 Changer mon mot de passe</div>
           <div style="font-size:11px;color:var(--muted);margin-bottom:8px">Compte : <span id="current-pin-display" style="color:var(--yellow);font-family:var(--mono);font-size:12px"></span></div>
-          <div class="field"><input type="password" id="new-pin-input" placeholder="Nouveau mot de passe (8 caractères min.)"></div>
+          <div class="field"><input type="password" id="new-pin-input" placeholder="Nouveau mot de passe (10 caractères min.)"></div>
           <div id="pin-msg" class="alert-box" style="display:none;margin-bottom:8px"></div>
           <button class="btn btn-yellow btn-block" style="padding:10px" onclick="changePin()">Enregistrer le nouveau mot de passe</button>
         </div>
@@ -978,6 +978,9 @@
 
     <!-- Boutons d'action -->
     <div style="padding:14px 20px;border-top:1px solid var(--brd);display:flex;gap:10px;flex-wrap:wrap;flex-shrink:0;background:var(--card-bg);border-radius:0 0 14px 14px">
+      <button id="btn-fiche-modifier" class="btn btn-yellow" onclick="modifierDepuisFiche()" style="flex:1;min-width:140px;padding:12px;font-size:13px">
+        ✏️ Modifier
+      </button>
       <button id="btn-print-paper" class="btn" onclick="doActionPrint('print')"
         disabled style="flex:1;min-width:140px;padding:12px;background:#1A2340;color:#fff;opacity:.5;font-size:13px">
         🖨️ Imprimer
@@ -993,6 +996,19 @@
       <button class="btn btn-dark" onclick="closePrintModal()" style="padding:12px 20px">Fermer</button>
     </div>
   </div>
+</div>
+
+<!-- ─── Nouveau mot de passe obligatoire (première connexion) ─── -->
+<div id="mdp-oblige" class="modal-bg">
+  <form class="modal" style="max-width:420px" onsubmit="return false">
+    <div class="modal-title" style="margin-bottom:8px">Choisissez votre mot de passe</div>
+    <div style="font-size:14px;color:var(--dim);margin-bottom:16px">Celui que vous avez reçu est provisoire. Le nouveau doit avoir au moins 10 caractères, avec des lettres et des chiffres.</div>
+    <div class="field"><label class="lbl" for="mdp-1">Nouveau mot de passe</label><input type="password" id="mdp-1" autocomplete="new-password"></div>
+    <div class="field"><label class="lbl" for="mdp-2">Le même, encore une fois</label><input type="password" id="mdp-2" autocomplete="new-password"></div>
+    <div id="mdp-err" class="alert-box alert-red" role="alert" style="display:none"></div>
+    <div style="display:flex;gap:8px"><button type="submit" id="mdp-ok" class="btn btn-yellow" style="flex:1;padding:12px">Enregistrer</button>
+    <button type="button" id="mdp-non" class="btn btn-dark" style="padding:12px 18px">Quitter</button></div>
+  </form>
 </div>
 
 <!-- ─── Modal Demande Accès RH ──────────────────────── -->
@@ -3877,6 +3893,10 @@ function buildAndPreviewFiche(rec, autoPrint) {
     .replace(/html,body\{[^}]*\}/g, "").replace(/(^|[\s}])body\{/g, "$1.corps{") + "</div>";
   frame.style.display = "block";
   noSel.style.display = "none";
+  // Petit écran : la page A4 est réduite pour tenir en entier dans la largeur
+  const corps = root.querySelector(".corps"), taux = Math.min(1, frame.clientWidth / 794);
+  corps.style.zoom = taux;
+  frame.style.minHeight = taux < 1 ? "0" : "297mm";
 
   // Activer les boutons
   ["btn-print-paper","btn-print-pdf","btn-print-word"].forEach(id => {
@@ -5442,7 +5462,7 @@ try { applyTheme(); } catch(e) {}
 try { document.getElementById("login-screen").style.display = "flex"; } catch(e) {}
 </script>
 <div class="app-credit app-credit-main">© 2026 Serge ADON — Tous droits réservés</div>
-<script src="cloud-v3.js?v=12"></script>
+<script src="cloud-v3.js?v=13"></script>
 <script src="spaces.js?v=10"></script>
 <script src="operateur.js?v=2"></script>
 <script src="demandes.js?v=5"></script>
@@ -5452,7 +5472,7 @@ try { document.getElementById("login-screen").style.display = "flex"; } catch(e)
 <script src="points.js?v=4"></script>
 <script src="anciens.js?v=1"></script>
 <script src="demandes-toutes.js?v=6"></script>
-<script src="acces.js?v=1"></script>
+<script src="acces.js?v=2"></script>
 <script src="fiche.js?v=2"></script>
 <script src="puces.js?v=1"></script>
 <script src="mobile.js?v=4"></script>

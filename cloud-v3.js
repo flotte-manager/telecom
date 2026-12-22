@@ -314,6 +314,9 @@ async function enterApp(session) {
     loginError("Ce compte n'a pas d'accès à Flotte Manager. Contactez l'administrateur.");
     return;
   }
+  if ((session.user.user_metadata || {}).mdp_provisoire === true && !(await changerMdpOblige())) {
+    await SB.auth.signOut(); document.getElementById("login-pass").value = ""; return;
+  }
   STATE.auth = { role: p.data.role, name: p.data.name || session.user.email,
                  company: p.data.role === "admin" ? "" : (p.data.company || ""),
                  userId: session.user.id, email: session.user.email };
@@ -363,17 +366,42 @@ async function loadRHUsers() {
   } catch (e) { console.warn("loadRHUsers", e); }
 }
 
-// Mots de passe faciles, toujours tirés au hasard : 9 chiffres, ou deux mots courants et trois chiffres
-var MOTS_MDP = ("Soleil Mangue Ananas Papaye Banane Citron Orange Cacao Coco Avocat Tomate Gombo Piment Arachide Miel Sucre Lagune Riviere Montagne Foret Savane Plage Ocean Nuage Pluie Etoile Lune Matin Jardin Village Maison Fenetre Table Lampe Tambour Guitare Balafon Musique Danse Chanson Lion Elephant Girafe Gazelle Tortue Pigeon Perroquet Dauphin Baleine Papillon Abeille Cheval Mouton Lapin Zebre Panthere Rouge Jaune Violet Bleu Argent Bronze Cuivre Diamant Perle Bateau Voiture Camion Avion Velo Moteur Route Pont Tunnel Chantier Marteau Brique Ciment Crayon Cahier Livre Stylo Journal Photo Horloge Ballon Stade Victoire Equipe Champion Marche Panier Chapeau Chemise Sandale Bijou Cadeau Sourire Courage Bonheur").split(" ");
+// Mot de passe provisoire solide : 3 groupes de 4, sans caractères qui se confondent (0/O, 1/l/I)
 function hasard(n) { // tirage uniforme de 0 à n - 1
   var a = new Uint32Array(1), max = Math.floor(4294967296 / n) * n;
   do crypto.getRandomValues(a); while (a[0] >= max);
   return a[0] % n;
 }
-function genPassword() { return String(100000000 + hasard(900000000)); }
-function genPasswordMots() {
-  var i = hasard(MOTS_MDP.length), j = hasard(MOTS_MDP.length - 1); if (j >= i) j++;
-  return MOTS_MDP[i] + "-" + MOTS_MDP[j] + "-" + (100 + hasard(900));
+function genPassword() {
+  var min = "abcdefghijkmnpqrstuvwxyz", maj = "ABCDEFGHJKLMNPQRSTUVWXYZ", chi = "23456789", un = function (c) { return c[hasard(c.length)]; };
+  return [0, 1, 2].map(function () { return un(maj) + un(min) + un(chi) + un(min + maj + chi); }).join("-");
+}
+// Renvoie la raison du refus, ou "" si le mot de passe convient
+function mdpFaible(p) {
+  if (p.length < 10) return "Mot de passe trop court (10 caractères minimum)";
+  if (!/[a-zA-Z]/.test(p) || !/\d/.test(p)) return "Le mot de passe doit contenir des lettres et des chiffres";
+  return "";
+}
+
+// Première connexion : le mot de passe provisoire doit être remplacé avant d'entrer
+function changerMdpOblige() {
+  var g = function (id) { return document.getElementById(id); }, m = g("mdp-oblige");
+  g("mdp-1").value = g("mdp-2").value = ""; g("mdp-err").style.display = "none";
+  m.classList.add("open"); g("mdp-1").focus();
+  return new Promise(function (fini) {
+    var err = function (t) { g("mdp-err").textContent = t; g("mdp-err").style.display = "block"; };
+    g("mdp-non").onclick = function () { m.classList.remove("open"); fini(false); };
+    g("mdp-ok").onclick = async function () {
+      var p = g("mdp-1").value, f = mdpFaible(p);
+      if (f) return err(f);
+      if (p !== g("mdp-2").value) return err("Les deux mots de passe sont différents");
+      this.disabled = true;
+      var res = await SB.auth.updateUser({ password: p, data: { mdp_provisoire: false } });
+      this.disabled = false;
+      if (res.error) return err(/different|same/i.test(res.error.message) ? "Choisissez un mot de passe différent de celui que vous avez reçu" : res.error.message);
+      m.classList.remove("open"); fini(true);
+    };
+  });
 }
 
 renderUsers = function () {
@@ -406,8 +434,8 @@ function outlookCredentials(email, text) {
 function showCredentials(name, email, password) {
   var base = location.origin + location.pathname;
   var text = "Bonjour " + name + ",\n\nVotre accès à l'application Flotte Manager est prêt.\n\n" +
-    "Lien : " + base + "\nEmail : " + email + "\nMot de passe : " + password +
-    "\n\nPour vous connecter : ouvrez le lien, saisissez votre email et votre mot de passe, puis cliquez sur « Connexion ».\n" +
+    "Lien : " + base + "\nEmail : " + email + "\nMot de passe provisoire : " + password +
+    "\n\nPour vous connecter : ouvrez le lien, saisissez votre email et votre mot de passe, puis cliquez sur « Connexion ». L'application vous demandera de choisir votre propre mot de passe.\n" +
     "Guide en images : " + base + "guide-connexion.png" +
     "\n\nMerci de ne pas partager ces informations.\n\nCordialement,\n" + ((STATE.auth && STATE.auth.name) || "L'administrateur");
   var el = document.getElementById("user-msg");
@@ -431,7 +459,7 @@ createUser = async function () {
   if (!name || !email) { showUserMsg("Nom et email obligatoires", "red"); return; }
   if (!company) { showUserMsg("Choisissez la société", "red"); return; }
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { showUserMsg("Adresse email invalide", "red"); return; }
-  if (password.length < 8) { showUserMsg("Mot de passe : 8 caractères minimum (ou laissez vide)", "red"); return; }
+  if (mdpFaible(password)) { showUserMsg(mdpFaible(password), "red"); return; }
   try {
     var gps = company === "__GPS__";
     await callRHUsers({ action: "create", name: name, email: email, company: gps ? "CELLULE CONTRÔLE" : company, role: gps ? "gps" : "rh", password: password });
@@ -475,7 +503,7 @@ importRHUsers = function (input) {
       for (var r = 1; r < rows.length; r++) {
         var row = rows[r], name = String(row[iNom] || "").trim(), email = String(row[iMail] || "").trim().toLowerCase();
         if (!name || !email) continue;
-        var pw = iPw >= 0 && String(row[iPw] || "").trim().length >= 8 ? String(row[iPw]).trim() : genPassword();
+        var pw = iPw >= 0 && !mdpFaible(String(row[iPw] || "").trim()) ? String(row[iPw]).trim() : genPassword();
         try {
           await callRHUsers({ action: "create", name: name, email: email, company: String(row[iSoc] || "").trim().toUpperCase(), password: pw });
           lines.push([name, email, String(row[iSoc] || ""), pw]); ok++;
@@ -506,7 +534,7 @@ changePin = async function () {
   var np = document.getElementById("new-pin-input").value;
   var msgEl = document.getElementById("pin-msg");
   var show = function (t, ok) { msgEl.textContent = t; msgEl.className = "alert-box " + (ok ? "alert-green" : "alert-red"); msgEl.style.display = "block"; };
-  if (np.length < 8) { show("Trop court (8 caractères minimum)", false); return; }
+  if (mdpFaible(np)) { show(mdpFaible(np), false); return; }
   var res = await SB.auth.updateUser({ password: np });
   if (res.error) { show("❌ " + res.error.message, false); return; }
   document.getElementById("new-pin-input").value = "";

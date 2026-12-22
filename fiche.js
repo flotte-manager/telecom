@@ -1,6 +1,6 @@
 // ════════════════════════════════════════════════════════════════
-//  Flotte mobile : toucher une ligne ouvre sa fiche en lecture,
-//  avec un bouton « Modifier » (administrateur) et « Imprimer ».
+//  Flotte mobile : toucher une ligne ouvre sa fiche d'attribution
+//  (aperçu avant impression), avec « Modifier » pour l'administrateur.
 //  Les boutons de la ligne gardent leur rôle.
 // ════════════════════════════════════════════════════════════════
 (function () {
@@ -12,41 +12,20 @@
       if (String(window.getSelection())) return; // texte en cours de sélection (copie d'un numéro)
       var tr = e.target.closest("tr"), b = tr && tr.querySelector(OUVRIR);
       var u = b && parseInt((b.getAttribute("onclick").match(/\((\d+)/) || [])[1], 10);
-      if (u) voir(u);
+      if (u) openPrintFromRow(u);
     });
   });
 
-  // ── Fiche en lecture ──
-  var CHAMPS = [["msisdn", "Numéro"], ["dotation", "Dotation"], ["nom", "Nom & prénoms"], ["fonction", "Fonction"], ["societe", "Société"],
-    ["zone", "Zone / chantier"], ["mtrl", "Code MTRL"], ["imsi", "IMSI"], ["remarques", "Remarques"]];
-  function voir(u) {
-    var r = STATE.records.find(function (x) { return x._uid === u; }); if (!r) return;
-    var adm = STATE.auth && STATE.auth.role === "admin", bg = document.createElement("div");
-    bg.className = "modal-bg open"; bg.id = "voir-fiche";
-    bg.innerHTML = '<div class="modal" role="dialog" aria-label="Fiche du numéro" style="max-width:520px"><div class="modal-header"><div class="modal-title">Fiche du numéro</div><button class="btn btn-dark btn-sm" data-v="fermer" aria-label="Fermer">✕</button></div>' +
-      '<div class="vf-l">' + CHAMPS.map(function (c) {
-        var v = r[c[0]], vide = c[0] === "nom" ? isMissingNom(v) : isMissing(v);
-        if (c[0] === "remarques" && vide) return "";
-        return '<div class="vf' + (c[0] === "remarques" ? " tout" : "") + '"><div class="lbl">' + esc(c[1]) + '</div><div class="vf-v' + (vide ? " vide" : "") + '">' +
-          (vide ? "Non renseigné" : esc(c[0] === "dotation" ? fmt(v) + " FCFA" : v)) + "</div></div>";
-      }).join("") + '</div><div style="display:flex;gap:8px;margin-top:18px">' +
-      (adm ? '<button class="btn btn-yellow" style="flex:1;padding:12px" data-v="modifier">✏️ Modifier</button>' : "") +
-      '<button class="btn btn-dark" style="flex:1;padding:12px" data-v="imprimer">🖨️ Imprimer</button></div></div>';
-    function fin() { bg.remove(); document.removeEventListener("keydown", echap); }
-    function echap(e) { if (e.key === "Escape") fin(); }
-    bg.addEventListener("click", function (e) {
-      var b = e.target.closest("[data-v]"), a = b && b.dataset.v;
-      if (!b && e.target !== bg) return;
-      fin();
-      if (a === "modifier") openEditModal(u);
-      if (a === "imprimer") openPrintFromRow(u);
-    });
-    document.addEventListener("keydown", echap);
-    document.body.appendChild(bg);
-  }
+  // ── Bouton « Modifier » de la fiche ──
+  window.modifierDepuisFiche = function () { var u = PRINT_UID; if (!u) return; closePrintModal(); openEditModal(u); };
+  var _opm = openPrintModal; openPrintModal = function () {
+    _opm.apply(this, arguments);
+    var adm = STATE.auth && STATE.auth.role === "admin";
+    document.getElementById("btn-fiche-modifier").style.display = adm ? "" : "none";
+  };
 
   var s = document.createElement("style");
-  s.textContent = ".vf-l{display:grid;grid-template-columns:1fr 1fr;gap:14px 18px}.vf{min-width:0}.vf.tout{grid-column:1/-1}.vf-v{font-size:15px;font-weight:600;color:var(--text);overflow-wrap:anywhere;margin-top:2px}.vf-v.vide{color:var(--red);font-weight:500}" +
+  s.textContent = ".ac-niveau{padding:8px 14px 4px;font-size:11px;font-weight:700;color:var(--muted);background:var(--card-bg);position:sticky;top:0}" +
     "#main-tbody tr:has(button),#missing-tbody tr:has(button){cursor:pointer}" +
     "@media(hover:hover){#main-tbody tr:has(button):hover td,#missing-tbody tr:has(button):hover td{background:var(--s2)}}";
   document.head.appendChild(s);
@@ -79,10 +58,24 @@
 
   // ── Listes de choix (société, fonction, zone…) ──
   function plat(v) { return String(v || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().replace(/Œ/g, "OE").replace(/\s+/g, " ").trim(); }
-  // Fonctions : les plus courantes d'abord, une seule fois chacune malgré les majuscules et les accents
-  // Métiers de terrain, toujours proposés juste après les 10 fonctions les plus courantes
+  // Les six niveaux de fonctions. La première règle qui correspond l'emporte.
+  var NIVEAUX = ["Holding", "Comité exécutif", "Comité de direction", "Responsables agents de maîtrise", "Agents de maîtrise", "Ouvriers"];
+  function niveau(f) {
+    var k = plat(f);
+    if (/^SECRETAIRE GENERAL/.test(k)) return 1;
+    if (/^(ASS|SECRETAIRE|CHARGE)/.test(k)) return 4;
+    if (/\b(PDG|PCA|PRESIDENTE?|HOLDING)\b/.test(k)) return 0;
+    if (/\b(DG|DGA|SG|DEX)\b|\bDIRECT(EUR|RICE) (GENERAL|EXECUTI)/.test(k)) return 1;
+    if (/^DIRECT(EUR|RICE)|\b(DAF|DAAF|DRH|DSI|DP)\b/.test(k)) return 2;
+    if (/^(OUVRIER|MANOEUVRE|MACON|FERRAILLEUR|COFFREUR|SOUDEUR|MECANICIEN|ELECTRICIEN|PLOMBIER|PEINTRE|CHAUFFEUR|CONDUCTEUR D.?ENGIN|MAGASIN|POINTEUR|GARDIEN|VIGILE|AGENT D.?ENTRETIEN|POMPISTE|COURSIER|CUISINIER|OPERATEUR|AIDE\b)/.test(k)) return 5;
+    if (/^(RESPONS|RRH|RAF|CHEF|CONDU\w+ (DE |DES )?TRAV|SUPERVIS|COORDINAT|INGENIEUR|MANAGER)|\bRESPONSABLE\b/.test(k) && !/ADJOINT AU/.test(k)) return 3;
+    return 4;
+  }
+  window.niveauFonction = function (f) { return NIVEAUX[niveau(f)]; };
+  // Métiers de terrain toujours proposés, même si personne ne les porte encore
   var TERRAIN = ["Ouvrier", "Manœuvre", "Maçon", "Ferrailleur", "Coffreur", "Soudeur", "Mécanicien", "Électricien", "Plombier", "Peintre",
     "Conducteur d'engins", "Chauffeur", "Magasinier", "Pointeur", "Gardien", "Agent d'entretien"];
+  // Fonctions : par niveau, les plus courantes d'abord, une seule fois chacune malgré les majuscules et les accents
   var _gu = getUnique; getUnique = function (champ) {
     if (champ !== "fonction") return _gu.apply(this, arguments);
     var g = {};
@@ -90,17 +83,21 @@
       var v = String(r.fonction || "").trim(); if (!v || isMissing(v)) return;
       var k = plat(v), e = g[k] = g[k] || { n: 0, v: {} }; e.n++; e.v[v] = (e.v[v] || 0) + 1;
     });
-    var ordre = Object.keys(g).sort(function (a, b) { return g[b].n - g[a].n || a.localeCompare(b); });
-    var tete = ordre.slice(0, 10), base = TERRAIN.map(plat).filter(function (k) { return tete.indexOf(k) < 0; });
     TERRAIN.forEach(function (v) { var k = plat(v); if (!g[k]) { g[k] = { n: 0, v: {} }; g[k].v[v] = 1; } });
-    return tete.concat(base, ordre.slice(10).filter(function (k) { return base.indexOf(k) < 0; })).map(function (k) {
+    return Object.keys(g).sort(function (a, b) { return niveau(a) - niveau(b) || (b === "OUVRIER") - (a === "OUVRIER") || g[b].n - g[a].n || a.localeCompare(b); }).map(function (k) {
       var e = g[k].v; return Object.keys(e).sort(function (a, b) { return e[b] - e[a]; })[0];
     });
   };
   function liste(inputId, ddId, choix) {
     var dd = document.getElementById(ddId); if (!dd) return;
     dd.innerHTML = "";
+    var titres = /-fonction$/.test(inputId), avant = null;
     choix.forEach(function (v) {
+      if (titres && niveau(v) !== avant) {
+        avant = niveau(v);
+        var t = document.createElement("div"); t.className = "ac-niveau"; t.textContent = NIVEAUX[avant];
+        t.onmousedown = function (e) { e.preventDefault(); }; dd.appendChild(t);
+      }
       var d = document.createElement("div"); d.className = "ac-item"; d.textContent = v;
       d.onmousedown = function () { acSelect(inputId, ddId, v); };
       dd.appendChild(d);
