@@ -122,6 +122,7 @@ async function cloudLoadAll() {
 // ─── Envoi automatique des modifications ───────────────────────────
 var _origSaveAll = saveAll;
 var _pushTimer = null, _pushing = false, _pushAgain = false;
+var _pushEchec = false;   // vrai tant qu'un envoi a échoué : on ne recharge pas par-dessus ce qui n'est pas parti
 
 saveAll = function () {
   _origSaveAll();
@@ -178,10 +179,10 @@ async function cloudPush() {
         CLOUD_SNAP.flotte_requests.set(rowUid(fresh[i]), JSON.stringify(toRow(fresh[i], REQ_FIELDS)));
       }
     }
-    DB_STATUS = "ok";
+    DB_STATUS = "ok"; _pushEchec = false;
   } catch (e) {
     console.warn("cloudPush", e);
-    DB_STATUS = "error";
+    DB_STATUS = "error"; _pushEchec = true;
     showToast("⚠️ Enregistrement en ligne échoué : " + e.message, "warn");
   }
   updateSyncIndicator();
@@ -190,7 +191,7 @@ async function cloudPush() {
 }
 
 window.addEventListener("beforeunload", function (e) {
-  if (_pushTimer || _pushing) { e.preventDefault(); e.returnValue = ""; }
+  if (_pushTimer || _pushing || _pushEchec) { e.preventDefault(); e.returnValue = ""; }
 });
 
 // ─── Mise à jour en temps réel entre navigateurs ─────────────────
@@ -203,6 +204,7 @@ function rerenderAll() {
 async function refreshTables(tables, notify) {
   if (!STATE.auth) return;
   if (_pushTimer || _pushing) { tables.forEach(function (t) { _rtTables.add(t); }); scheduleRefresh(); return; }
+  if (_pushEchec) { await cloudPush(); if (_pushEchec) return; showToast("✅ Ce qui était en attente est maintenant enregistré en ligne"); }
   var changedAny = false, newReq = false;
   for (var i = 0; i < tables.length; i++) {
     var t = tables[i];
@@ -252,7 +254,7 @@ function stopRealtime() {
 // Filet de sécurité si le temps réel est bloqué par le réseau : vérification toutes les 20 s
 setInterval(function () {
   if (!STATE.auth || document.hidden) return;
-  if (window.FLOTTE_RT_STATUS === "SUBSCRIBED") return;
+  if (window.FLOTTE_RT_STATUS === "SUBSCRIBED" && !_pushEchec) return;
   refreshTables(["flotte_records", "flotte_requests"], true);
 }, 20000);
 // En revenant sur l'onglet (téléphone déverrouillé, etc.), on se remet à jour
@@ -333,7 +335,9 @@ async function enterApp(session) {
 
 logout = async function () {
   clearTimeout(_pushTimer);
-  if (_pushTimer || _pushing) await cloudPush();
+  if (_pushTimer || _pushing || _pushEchec) await cloudPush();
+  if (_pushEchec && !confirm("Des changements ne sont pas encore enregistrés en ligne. Quitter quand même et les perdre ?")) return;
+  _pushEchec = false;
   stopRealtime();
   await SB.auth.signOut();
   STATE.auth = null; STATE.records = []; STATE.requests = []; STATE.journal = []; STATE.rhUsers = [];

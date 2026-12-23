@@ -194,3 +194,13 @@ tbody tr.no-dotation, html.light tbody tr.no-dotation { background:#fde2ea !impo
 tbody tr.no-dotation:hover { background:#fbcfdc !important; }
 html:not(.light) tbody tr.no-dotation { background:#4a2230 !important; }
 html:not(.light) tbody tr.no-dotation:hover { background:#5a2a3b !important; }
+
+/* ── Comptes et types de connexion (Internet, lignes fixes, GPS) ── */
+.sp-btn small { margin-left:7px; font-weight:400; opacity:.75; font-size:11px; }
+.sp-types { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px; }
+.sp-types button { border:1px solid var(--brd); background:var(--card-bg); color:var(--text); border-radius:10px; padding:9px 14px; text-align:left; cursor:pointer; font:14px var(--font); }
+.sp-types button[aria-pressed=true] { border-color:var(--blue); box-shadow:inset 0 0 0 1px var(--blue); }
+.sp-types span { display:block; font-size:12px; color:var(--muted); margin-top:2px; }
+td.sp-cpt { vertical-align:top !important; border-right:1px solid var(--brd); background:var(--s1); min-width:130px; white-space:nowrap; cursor:default; }
+td.sp-cpt b { display:block; color:var(--text); }
+td.sp-cpt span { display:block; font-size:12px; color:var(--muted); margin-top:3px; }

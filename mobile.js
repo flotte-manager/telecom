@@ -97,7 +97,7 @@
     if (subs.length) {
       subs.forEach(function (b) {
         var x = document.createElement("button"); x.type = "button";
-        x.textContent = b.textContent; if (b.classList.contains("active")) x.className = "on";
+        x.textContent = b.firstChild.textContent; if (b.classList.contains("active")) x.className = "on";
         x.onclick = function () { if (!x.classList.contains("on") && window.FlotteSpaces) FlotteSpaces.switchSpace(b.dataset.sp); };
         row.appendChild(x);
       });

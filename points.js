@@ -208,11 +208,40 @@
   }
   function fill(s) { var L = labels(); return String(s || "").replace(/\{(MOIS_FACT|MOIS|AN)\}/g, function (_, k) { return L[k]; }); }
 
+  function premierDuCompte(c) {
+    c = normC(c);
+    for (var a = 0; a < CFG.length; a++) for (var b = 0; b < CFG[a].rows.length; b++) if (normC(CFG[a].rows[b].compte) === c) return CFG[a].rows[b];
+    return null;
+  }
+  function manque(f, i, md) { var a = amountOf(f, i, md); return a.v == null && a.src !== "double"; }
+  // Type de connexion d'un site : corrigé à la main > écrit dans le nom du site > formule facturée (base Internet)
+  var FORMULES = null;
+  function typeSite(l) {
+    if (l[2]) return l[2];
+    var t = l[0] + " " + l[1];
+    if (/T[ÉE]L[ÉE]PHONIE/i.test(t)) return "Téléphone fixe";
+    if (/\bLSI|LIAISON D[ÉE]DI[ÉE]E/i.test(t)) return "LSI";
+    if (/\bBOX\b|WIMAX/i.test(t)) return "Box";
+    if (/\bFIBRE\b|FTTH/i.test(t)) return "FTTH";
+    var f = FORMULES && FORMULES[String(l[1]).replace(/\s/g, "").toLowerCase()];
+    return f ? SpaceParsers.type(f) : "";
+  }
+  async function lireFormules() {
+    if (FORMULES) return;
+    try {
+      var r = await SB.from("orange_internet").select("numero,titulaire,formule"); if (r.error) throw new Error(r.error.message);
+      FORMULES = {}; (r.data || []).forEach(function (x) { [x.titulaire, x.numero].forEach(function (n) { if (n) FORMULES[String(n).replace(/\s/g, "").toLowerCase()] = x.formule; }); });
+      var el = document.activeElement;
+      if (ROOT && !UP && !(el && ROOT.contains(el) && (el.isContentEditable || el.className === "pt-in"))) render();
+    } catch (e) { console.warn("points types", e); }
+  }
   // Montant d'une ligne : saisie manuelle > facture importée
   function amountOf(fiche, i, md) {
     var key = fiche.id + ":" + i, row = fiche.rows[i];
     if (md.manuel[key] != null && md.manuel[key] !== "") return { v: md.manuel[key], src: "manuel" };
     var f = row.compte && md.factures[normC(row.compte)];
+    // Le paiement se fait par compte : si le compte est écrit sur deux lignes, sa facture ne compte qu'une fois
+    if (f && f.ttc != null && premierDuCompte(row.compte) !== row) return { v: null, src: "double" };
     if (f && f.ttc != null) return { v: f.ttc, src: "facture", f: f };
     return { v: null, src: "" };
   }
@@ -283,21 +312,29 @@
     var nf = 0, cpt = f.liste.length && f.rows[0] ? normC(f.rows[0].compte) : "";
     if (cpt) while (f.rows[nf] && normC(f.rows[nf].compte) === cpt) nf++;
     var celCpt = nf ? '<td rowspan="' + (f.liste.length + nf) + '" class="pt-cpt" style="text-align:center;vertical-align:middle;font-weight:700"' + ce + ' data-edit="row" data-f="' + f.id + '" data-i="0" data-k="compte" data-n="' + nf + '" data-raw="' + esc(f.rows[0].compte) + '">' + esc(fill(f.rows[0].compte)) + "</td>" : "";
-    f.liste.forEach(function (l, i) {
+    // La téléphonie fixe a son propre compte : ses numéros vont avec lui, pas avec le compte Internet
+    var iFixe = -1; f.rows.forEach(function (r, i) { if (iFixe < 0 && i >= nf && r.compte && /T[ÉE]L[ÉE]PHON/i.test(r.site)) iFixe = i; });
+    var fixes = nf && iFixe >= 0 ? f.liste.filter(function (l) { return typeSite(l) === "Téléphone fixe"; }) : [];
+    if (nf) celCpt = celCpt.replace(/rowspan="\d+"/, 'rowspan="' + (f.liste.length - fixes.length + nf) + '"');
+    var celFixe = fixes.length ? '<td rowspan="' + (fixes.length + 1) + '" class="pt-cpt" style="text-align:center;vertical-align:middle;font-weight:700"' + ce + ' data-edit="row" data-f="' + f.id + '" data-i="' + iFixe + '" data-k="compte" data-raw="' + esc(f.rows[iFixe].compte) + '">' + esc(fill(f.rows[iFixe].compte)) + "</td>" : "";
+    var site = function (l) {
+      var i = f.liste.indexOf(l), fx = fixes.indexOf(l), premier = fx < 0 && f.liste.filter(function (x) { return fixes.indexOf(x) < 0; })[0] === l;
       n++;
-      h += "<tr><td class=\"c\">" + n + "</td><td" + ce + ' data-edit="liste" data-f="' + f.id + '" data-i="' + i + '" data-k="0">' + esc(fill(l[0])) + "</td><td></td><td" + ce + ' data-edit="liste" data-f="' + f.id + '" data-i="' + i + '" data-k="1">' + esc(l[1]) + "</td>" + (nf ? (i === 0 ? celCpt : "") : "<td></td>") + "<td></td>" +
+      h += "<tr><td class=\"c\">" + n + "</td><td" + ce + ' data-edit="liste" data-f="' + f.id + '" data-i="' + i + '" data-k="0">' + esc(fill(l[0])) + "</td><td" + ce + ' data-edit="liste" data-f="' + f.id + '" data-i="' + i + '" data-k="2">' + esc(typeSite(l)) + "</td><td" + ce + ' data-edit="liste" data-f="' + f.id + '" data-i="' + i + '" data-k="1">' + esc(l[1]) + "</td>" + (fx === 0 ? celFixe : fx > 0 ? "" : nf ? (premier ? celCpt : "") : "<td></td>") + "<td></td>" +
         (editable ? '<td class="pt-x"><button data-del="liste" data-f="' + f.id + '" data-i="' + i + '" title="Supprimer">×</button></td>' : "") + "</tr>";
-    });
+    };
+    f.liste.forEach(function (l) { if (fixes.indexOf(l) < 0) site(l); });
     f.rows.forEach(function (r, i) {
+      if (i === iFixe) fixes.forEach(site);
       var a = amountOf(f, i, md);
       n = f.liste.length ? n : n + 1;
       h += "<tr class=\"pt-amt\"><td class=\"c\">" + (f.liste.length ? "" : n) + "</td>" +
-        ["site", "type", "tel", "compte"].map(function (k) { if (k === "compte" && i < nf) return ""; var tl = k === "tel" ? telOf(f, i, md) : null;
+        ["site", "type", "tel", "compte"].map(function (k) { if (k === "compte" && (i < nf || (fixes.length && i === iFixe))) return ""; var tl = k === "tel" ? telOf(f, i, md) : null;
           if (tl && tl.src) return "<td" + ce + ' data-edit="tel" data-f="' + f.id + '" data-i="' + i + '"' + (editable ? ' title="' + (tl.src === "facture" ? "Lu sur la facture" : "Corrigé à la main pour ce mois ; videz la case pour revenir à la facture") + '"' : "") + ">" + esc(tl.v) + "</td>";
           return "<td" + ce + ' data-edit="row" data-f="' + f.id + '" data-i="' + i + '" data-k="' + k + '" data-raw="' + esc(r[k]) + '">' + esc(fill(r[k])) + "</td>"; }).join("") +
         '<td class="num">' + (editable
-          ? '<input class="pt-in" data-f="' + f.id + '" data-i="' + i + '" value="' + esc(a.src === "manuel" ? a.v : "") + '" placeholder="' + esc(a.src === "facture" ? fmt(a.v) : "à saisir") + '">' +
-            (a.src === "facture" ? '<span class="pt-tag ok" title="' + esc(a.f.nom + (a.f.periode ? " · " + a.f.periode : "")) + '">facture</span>' + (a.f.p ? ' <button class="btn btn-dark btn-sm" data-voir="' + esc(a.f.p) + '">Voir</button>' : "") : a.src === "manuel" ? '<span class="pt-tag">saisi</span>' : '<span class="pt-tag warn">manquant</span>')
+          ? '<input class="pt-in" data-f="' + f.id + '" data-i="' + i + '" value="' + esc(a.src === "manuel" ? a.v : "") + '" placeholder="' + esc(a.src === "facture" ? fmt(a.v) : a.src === "double" ? "—" : "à saisir") + '">' +
+            (a.src === "facture" ? '<span class="pt-tag ok" title="' + esc(a.f.nom + (a.f.periode ? " · " + a.f.periode : "")) + '">facture</span>' + (a.f.p ? ' <button class="btn btn-dark btn-sm" data-voir="' + esc(a.f.p) + '">Voir</button>' : "") : a.src === "manuel" ? '<span class="pt-tag">saisi</span>' : a.src === "double" ? '<span class="pt-tag" title="Ce compte est déjà sur une autre ligne : sa facture n\'est comptée qu\'une fois">compte déjà compté</span>' : '<span class="pt-tag warn">manquant</span>')
           : esc(fmt(a.v))) + "</td>" +
         (editable ? '<td class="pt-x"><button data-del="row" data-f="' + f.id + '" data-i="' + i + '" title="Supprimer">×</button></td>' : "") + "</tr>";
     });
@@ -332,7 +369,7 @@
       '.pt-ch input{width:22px!important;height:22px!important;min-height:0!important;margin:0;flex:none;accent-color:var(--blue)}.pt-ch b{display:block;font-size:14px}.pt-ch small{display:block;font-size:13px;color:var(--muted);margin-top:3px}.pt-ch small.w{color:var(--orange)}.pt-ch small.s{color:var(--green);font-weight:700}.pt-sg{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px;padding-top:12px;border-top:1px solid var(--brd);color:var(--text);font-size:14px}.pt-sg>b{margin-right:auto}.pt-sc{display:inline-flex;border:1px solid var(--green);border-radius:9px;overflow:hidden}.pt-sc button{border:0;background:none;color:var(--text);font:600 13px var(--font);padding:10px 12px;cursor:pointer}.pt-sc button+button{border-left:1px solid var(--brd);color:var(--red)}.pt-up{cursor:pointer;display:inline-flex;align-items:center}.pt-up:focus-within{outline:2px solid var(--blue);outline-offset:2px}.pt-up input{position:absolute;opacity:0;width:1px!important;height:1px!important;min-height:0!important;pointer-events:none}' +
       '.pt-go{display:flex;gap:8px;flex-wrap:wrap}.pt-go .btn-yellow{padding:13px 22px;font-size:15px}.pt-go .btn[disabled]{opacity:.5;cursor:default}@media(max-width:1000px){.pt-ch{grid-template-columns:1fr 1fr}}@media(max-width:600px){.pt-ch{grid-template-columns:1fr}.pt-go .btn-yellow{flex:1 1 100%}.pt-go .btn-dark{flex:1}}</style>' +
       '<h3>Fiches du mois</h3><div class="pt-ch">' + CFG.map(function (f) {
-        var m = f.rows.filter(function (r, i) { return amountOf(f, i, md).v == null; }).length;
+        var m = f.rows.filter(function (r, i) { return manque(f, i, md); }).length;
         return '<label class="' + (NON[f.id] ? "" : "on") + '"><input type="checkbox" data-choix="' + f.id + '"' + (NON[f.id] ? "" : " checked") + "><span><b>" + esc(NOMS[f.id] || fill(f.titre)) + "</b><small>" + fmt(totalOf(f, md)) + " FCFA</small>" +
           (m ? '<small class="w">' + m + (m > 1 ? " montants manquants" : " montant manquant") + "</small>" : "") + (signesDe(md, f.id).length ? '<small class="s">Signée le ' + esc(signesDe(md, f.id)[signesDe(md, f.id).length - 1].d) + "</small>" : "") + "</span></label>";
       }).join("") + '</div><div class="pt-go"><button class="btn btn-yellow" id="pt-print-all"' + (ch ? "" : " disabled") + ">" +
@@ -373,7 +410,10 @@
           m.tel = m.tel || {}; if (v) m.tel[k] = v; else delete m.tel[k]; saveMonth(m); render(); return;
         }
         if (el.dataset.edit === "titre") f.titre = v;
-        else if (el.dataset.edit === "liste") f.liste[+el.dataset.i][+el.dataset.k] = v;
+        else if (el.dataset.edit === "liste") {
+          var li = f.liste[+el.dataset.i]; if (el.dataset.k === "2" && v === typeSite(li)) return; // type proposé, non corrigé
+          li[+el.dataset.k] = v;
+        }
         else for (var j = 0; j < (+el.dataset.n || 1); j++) f.rows[+el.dataset.i + j][el.dataset.k] = v;
         saveCfg(); render();
       };
@@ -420,7 +460,7 @@
   // ── Impression ──
   function printFiches(list) {
     var md = monthData(), missing = [];
-    list.forEach(function (f) { f.rows.forEach(function (r, i) { if (amountOf(f, i, md).v == null) missing.push(fill(r.site)); }); });
+    list.forEach(function (f) { f.rows.forEach(function (r, i) { if (manque(f, i, md)) missing.push(fill(r.site)); }); });
     if (missing.length && !confirm("Montant manquant pour : " + missing.join(", ") + ".\nImprimer quand même ?")) return;
     var css = "@page{size:A4 landscape;margin:14mm}body{font-family:Arial,Helvetica,sans-serif;color:#000;margin:0}" +
       ".pg{page-break-after:always}.pg:last-child{page-break-after:auto}" +
@@ -439,7 +479,7 @@
     setTimeout(function () { w.focus(); w.print(); }, 300);
   }
 
-  window.renderPoints = function (root) { ROOT = root; render(); synchro(); };
+  window.renderPoints = function (root) { ROOT = root; render(); synchro(); lireFormules(); };
   document.addEventListener("visibilitychange", function () { if (!document.hidden && ROOT && ROOT.isConnected && window.FlotteSpaces && FlotteSpaces.current() === "points" && STATE.auth) synchro(); });
   window.PointsParse = parseInvoice;
 })();

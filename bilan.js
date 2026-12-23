@@ -65,7 +65,7 @@
       });
       mv.sort(function (a, b) { return b.d - a.d; });
       var s = function (rows) { return rows.map(function (r) { return { soc: societe(r.societe), m: num(r.montant) }; }); };
-      D = { rec: rec, dem: dem, mv: mv, serv: { mtn_internet: s(R[8]), orange_internet: s(R[9]), orange_gps: s(R[10]) } };
+      D = { rec: rec, dem: dem, mv: mv, serv: { mtn_internet: s(R[8]), orange_internet: s(R[9].filter(function (r) { return r.compte !== "32155201"; })), orange_fixe: s(R[9].filter(function (r) { return r.compte === "32155201"; })), orange_gps: s(R[10]) } };
       at = new Date();
     } catch (e) { err = e.message || String(e); }
     busy = false; dessiner();
@@ -192,9 +192,9 @@
     if (!box || !box.isConnected || box.style.display === "none" || !window.FlotteSpaces || FlotteSpaces.current() !== "bilan") return;
     css();
     if (!D) { box.innerHTML = '<div class="bi"><div class="bi-vide">' + (err ? "Chargement impossible : " + h(err) + '<br><br><button class="btn btn-dark" id="bi-re">Réessayer</button>' : "Chargement du tableau de bord…") + "</div></div>"; var b = document.getElementById("bi-re"); if (b) b.onclick = charger; return; }
-    var c = calc(), S = { mtn_internet: serv("mtn_internet"), orange_internet: serv("orange_internet"), orange_gps: serv("orange_gps") }, per = { "1": "ce mois-ci", d: "le mois dernier", "3": "sur 3 mois", an: "cette année", "12": "sur 12 mois", tout: "depuis le début" }[F.per];
+    var c = calc(), S = { mtn_internet: serv("mtn_internet"), orange_internet: serv("orange_internet"), orange_fixe: serv("orange_fixe"), orange_gps: serv("orange_gps") }, per = { "1": "ce mois-ci", d: "le mois dernier", "3": "sur 3 mois", an: "cette année", "12": "sur 12 mois", tout: "depuis le début" }[F.per];
     var mob = function (op) { var l = D.rec.filter(function (r) { return r.op === op && okSoc(r); }); return { n: l.length, m: l.reduce(function (s, r) { return s + r.dot; }, 0) }; };
-    var lignes = [["MTN", "Flotte mobile", mob("MTN")], ["MTN", "Internet et LS", S.mtn_internet], ["Orange", "Flotte mobile", mob("Orange")], ["Orange", "Internet et LS", S.orange_internet], ["Orange", "SIM GPS", S.orange_gps]].filter(function (s) { return F.op === "Tous" || s[0] === F.op; });
+    var lignes = [["MTN", "Flotte mobile", mob("MTN")], ["MTN", "Internet et LS", S.mtn_internet], ["Orange", "Flotte mobile", mob("Orange")], ["Orange", "Internet", S.orange_internet], ["Orange", "Lignes fixes", S.orange_fixe], ["Orange", "SIM GPS", S.orange_gps]].filter(function (s) { return F.op === "Tous" || s[0] === F.op; });
     var trMax = Math.max.apply(null, c.tr.map(function (t) { return t.n; }));
     box.innerHTML = '<div class="bi"><div class="bi-top"><h2>Tableau de bord<small>' + (busy ? "Actualisation…" : err ? "Actualisation impossible : " + h(err) : "Mis à jour à " + at.toTimeString().slice(0, 5)) + (F.op === "Tous" ? "" : " · " + F.op) + (F.soc ? " · " + h(F.soc) : "") + " · mouvements " + per + "</small></h2>" +
       '<div class="bi-act" style="display:contents">' + '<select id="bi-soc" aria-label="Société"><option value="">Toutes les sociétés</option>' + socs().map(function (s) { return "<option" + (s === F.soc ? " selected" : "") + ">" + h(s) + "</option>"; }).join("") + "</select>" + seg("op", F.op, [["Tous", "Tous"], ["MTN", "MTN"], ["Orange", "Orange"]]) + seg("per", F.per, [["1", "Ce mois"], ["d", "Mois dernier"], ["3", "3 mois"], ["an", "Cette année"], ["12", "12 mois"], ["tout", "Tout"]]) +

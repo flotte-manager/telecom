@@ -59,7 +59,22 @@ var SpaceParsers = (function () {
     });
     return out;
   }
-  return { orange: orange, mtn: mtn, clean: clean, num: num };
+  // Orange, téléphone fixe : « TELEPHONE 27XXXXXXXX montant » sur la page Récapitulatif
+  function fixe(pages) {
+    var out = [], seen = {};
+    pages.forEach(function (raw) {
+      var t = clean(raw); if (!/Récapitulatif/.test(t)) return;
+      var re = new RegExp("(TELEPHONE) (\\d{10}) " + AMT, "g"), m;
+      while ((m = re.exec(t + " "))) { if (seen[m[2]]) continue; seen[m[2]] = 1; out.push({ numero: m[2], titulaire: "", formule: "Téléphone fixe", montant: num(m[3]) }); }
+    });
+    return out;
+  }
+  // Type de connexion, déduit de la formule facturée (FTTH, Box, LSI) ; vide si on ne sait pas
+  function type(f) {
+    f = String(f || "");
+    return /\bLSI|LIAISONS? SPECIALIS/i.test(f) ? "LSI" : /fibre|FTTH/i.test(f) ? "FTTH" : /wimax|LTE|\bbox\b/i.test(f) ? "Box" : /t[ée]l[ée]phon/i.test(f) ? "Téléphone fixe" : "";
+  }
+  return { orange: orange, mtn: mtn, fixe: fixe, type: type, clean: clean, num: num };
 })();
 if (typeof module !== "undefined") module.exports = SpaceParsers;
 
@@ -87,7 +102,7 @@ buildNav = function () {
   var items = [["db", "Base de données"], ["missing", "Incomplets (" + s.missing + ")"]]
     .concat(isAdmin ? [["add", "Ajouter"], ["rh", "Nouvelle demande"]] : [])
     .concat(isRH ? [["rh", "Demande RH"]] : [])
-    .concat(isAdmin ? [["pending", "Demandes (" + s.pending + ")"], ["journal", "Journal"], ["facture", "Facture"], ["users", "Utilisateurs RH"], ["settings", "Paramètres"]] : []);
+    .concat(isAdmin ? [["pending", "Demandes (" + s.pending + ")"], ["sorties", "Sorties"], ["journal", "Journal"], ["facture", "Facture"], ["users", "Utilisateurs RH"], ["settings", "Paramètres"]] : []);
   var c = document.getElementById("nav-tabs");
   var cur = (c.querySelector(".active") || {}).dataset ? c.querySelector(".active").dataset.view : "db";
   c.innerHTML = items.map(function (it) {
@@ -98,20 +113,22 @@ buildNav = function () {
 // ── Définition des espaces ──
 var F = {
   numero: "Numéro", titulaire: "Titulaire", fonction: "Fonction", societe: "Société", site: "Site / chantier",
-  formule: "Formule", montant: "Montant HT / mois", compte: "Compte", sim: "N° SIM", statut: "Statut", remarques: "Remarques"
+  type: "Type de connexion", formule: "Formule", montant: "Montant HT / mois", compte: "Compte", sim: "N° SIM", statut: "Statut", remarques: "Remarques"
 };
 var SPACES = {
   mtn_mobile:      { op: "MTN", label: "Flotte mobile", builtin: true, rh: true },
-  mtn_internet:    { op: "MTN", label: "Internet & LS", table: "mtn_internet", parser: "mtn", cols: ["numero", "titulaire", "formule", "site", "montant"], labels: { numero: "Ligne / identifiant", titulaire: "Abonné" } },
+  mtn_internet:    { op: "MTN", label: "Internet & LS", table: "mtn_internet", compte: "186780916", parser: "mtn", cols: ["compte", "type", "numero", "titulaire", "formule", "site", "montant"], labels: { numero: "Ligne / identifiant", titulaire: "Abonné" } },
   orange_mobile:   { op: "Orange", label: "Flotte mobile", builtin: true, rh: true },
-  orange_internet: { op: "Orange", label: "Internet & LS", table: "orange_internet", parser: "orange_internet", cols: ["numero", "titulaire", "formule", "site", "montant"], labels: { numero: "Login / N° ADSL", titulaire: "N° ou login associé" } },
+  orange_internet: { op: "Orange", label: "Internet", table: "orange_internet", compte: "1.43491418", sauf: "32155201", parser: "orange_internet", cols: ["compte", "type", "numero", "titulaire", "formule", "site", "montant"], labels: { numero: "Login / N° ADSL", titulaire: "N° ou login associé" } },
+  // Téléphone fixe : même table que l'Internet Orange, distinguée par son numéro de compte
+  orange_fixe:     { op: "Orange", label: "Lignes fixes", table: "orange_internet", compte: "32155201", seul: "32155201", parser: "fixe", cols: ["compte", "numero", "titulaire", "site", "montant"], labels: { numero: "Numéro fixe", titulaire: "Désignation" } },
   bilan:           { op: "Bilan", label: "Tableau de bord", custom: true, render: "renderBilan" },
   courriers:       { op: "Courriers", label: "Courriers", custom: true, render: "renderCourriers" },
   puces:           { op: "Puces", label: "Puces vierges", custom: true, render: "renderPuces" },
   points:          { op: "Points", label: "Points mensuels", custom: true, render: "renderPoints" },
-  orange_gps:      { op: "Orange", label: "SIM GPS", table: "orange_gps", parser: "orange", cols: ["numero", "titulaire", "site", "formule", "montant"], labels: { titulaire: "Véhicule / engin", site: "Site / chantier" } }
+  orange_gps:      { op: "Orange", label: "SIM GPS", table: "orange_gps", compte: "5.57012.128", parser: "orange", cols: ["compte", "numero", "titulaire", "site", "formule", "montant"], labels: { titulaire: "Véhicule / engin", site: "Site / chantier" } }
 };
-var ORDER = [["MTN", ["mtn_mobile", "mtn_internet"]], ["Orange", ["orange_mobile", "orange_internet", "orange_gps"]], ["Puces", ["puces"]], ["Courriers", ["courriers"]], ["Points", ["points"]], ["Bilan", ["bilan"]]];
+var ORDER = [["MTN", ["mtn_mobile", "mtn_internet"]], ["Orange", ["orange_mobile", "orange_internet", "orange_fixe", "orange_gps"]], ["Puces", ["puces"]], ["Courriers", ["courriers"]], ["Points", ["points"]], ["Bilan", ["bilan"]]];
 var OP_COLOR = { MTN: "var(--mtn)", Orange: "var(--orange-op)", Points: "var(--blue)", Bilan: "var(--yellow)", Courriers: "var(--green)", Puces: "var(--purple)" };
 var DATA = {};      // key -> {rows, loaded, loading}
 var UI = {};        // key -> {tab, q, soc, limit, cmp, cmpTab}
@@ -142,7 +159,7 @@ function buildSpaceBar() {
       return '<button class="op-btn op-' + g[0].toLowerCase() + (g[0] === curOp ? " active" : "") + '" data-op="' + g[0] + '"><span class="sp-dot" style="background:' + OP_COLOR[g[0]] + '"></span>' + g[0] + "</button>";
     }).join("") + "</div>" +
     (subs.length > 1 ? '<div class="op-subs">' + subs.map(function (k) {
-      return '<button class="sp-btn' + (k === CUR ? " active" : "") + '" data-sp="' + k + '">' + SPACES[k].label + "</button>";
+      return '<button class="sp-btn' + (k === CUR ? " active" : "") + '" data-sp="' + k + '">' + SPACES[k].label + (isAdmin() && SPACES[k].op === "Orange" ? "<small>" + (SPACES[k].compte || "5.57012") + "</small>" : "") + "</button>";
     }).join("") + "</div>" : "");
   bar.querySelectorAll(".op-btn").forEach(function (b) {
     b.onclick = function () {
@@ -156,10 +173,16 @@ function buildSpaceBar() {
 }
 
 async function switchSpace(k) {
+  var avant = CUR;
   CUR = k;
   try { localStorage.setItem("flotte_space", k); localStorage.setItem("flotte_space_" + SPACES[k].op, k); } catch (e) {}
   buildSpaceBar();
-  if (SPACES[k].builtin && window.setOperateur) await window.setOperateur(SPACES[k].op);
+  if (SPACES[k].builtin && window.setOperateur) {
+    try { await window.setOperateur(SPACES[k].op); }
+    catch (e) { // un envoi n'est pas parti : on reste ici pour ne rien perdre
+      CUR = avant; buildSpaceBar(); showToast("Pas de connexion : la dernière demande n'est pas encore enregistrée, réessayez dans un instant", "warn"); return;
+    }
+  }
   if (CUR !== k) return;
   var builtin = !!SPACES[k].builtin;
   document.getElementById("nav-tabs").style.display = builtin ? "" : "none";
@@ -184,6 +207,8 @@ async function loadSpace(k) {
   DATA[k].loading = true; if (k === CUR) renderSpace();
   try {
     var rows = await sbSelectAll(sp.table, "uid");
+    if (sp.seul) rows = rows.filter(function (r) { return r.compte === sp.seul; });
+    if (sp.sauf) rows = rows.filter(function (r) { return r.compte !== sp.sauf; });
     rows.sort(function (a, b) { return String(a.titulaire || a.numero).localeCompare(String(b.titulaire || b.numero)); });
     DATA[k].rows = rows; DATA[k].loaded = true; DATA[k].error = null;
   } catch (e) { DATA[k].error = e.message || String(e); }
@@ -195,6 +220,7 @@ function rowFor(sp, o) {
   var r = { uid: o.uid || newUid(), updated_at: new Date().toISOString() };
   ["numero", "titulaire", "fonction", "societe", "site", "formule", "montant", "compte", "sim", "statut", "remarques"].forEach(function (c) { r[c] = o[c] == null ? "" : String(o[c]); });
   if (!r.statut) r.statut = "Actif";
+  if (!r.compte && sp.compte) r.compte = sp.compte;   // une ligne est toujours rattachée au compte de son service
   return r;
 }
 async function saveRows(k, rows) {
@@ -262,31 +288,51 @@ function renderSpace() {
   else if (u.tab === "archives") renderArchives(k);
 }
 
+// Type affiché ; « À préciser » quand la formule ne permet pas de savoir
+function typeDe(r) { return SpaceParsers.type(r.formule) || "À préciser"; }
+function valeur(r, c) { return c === "type" ? typeDe(r) : r[c]; }
+// Les lignes d'un même compte se suivent
+function parCompte(rows) {
+  var g = {}, ordre = [];
+  rows.forEach(function (r) { var c = r.compte || ""; if (!g[c]) { g[c] = []; ordre.push(c); } g[c].push(r); });
+  ordre.sort(function (a, b) { return !a - !b || a.localeCompare(b); });
+  return { ordre: ordre, g: g, rows: [].concat.apply([], ordre.map(function (c) { return g[c]; })) };
+}
 function filtered(k) {
   var u = ui(k), q = u.q.toLowerCase(), rows = (DATA[k] || { rows: [] }).rows;
   return rows.filter(function (r) {
     if (u.soc !== "ALL" && r.societe !== u.soc) return false;
+    if (u.type && typeDe(r) !== u.type) return false;
     if (!q) return true;
-    return ["numero", "titulaire", "fonction", "societe", "site", "formule", "sim", "remarques"].some(function (c) { return String(r[c] || "").toLowerCase().indexOf(q) >= 0; });
+    return ["numero", "titulaire", "fonction", "societe", "site", "formule", "compte", "sim", "remarques"].some(function (c) { return String(r[c] || "").toLowerCase().indexOf(q) >= 0; });
   });
 }
 
 function renderLines(k) {
   var sp = SPACES[k], u = ui(k), admin = isAdmin(), body = document.getElementById("sp-body"), d = DATA[k] || { rows: [] };
   var socs = {}; d.rows.forEach(function (r) { if (r.societe) socs[r.societe] = 1; });
-  var rows = filtered(k), shown = rows.slice(0, u.limit);
+  var grp = parCompte(filtered(k)), rows = grp.rows, shown = rows.slice(0, u.limit);
+  var types = {}; if (sp.cols.indexOf("type") >= 0) d.rows.forEach(function (r) { var t = typeDe(r), z = types[t] = types[t] || { n: 0, m: 0 }; z.n++; z.m += parseInt(r.montant, 10) || 0; });
+  var vus = {}, nbVus = {}; shown.forEach(function (r) { nbVus[r.compte || ""] = (nbVus[r.compte || ""] || 0) + 1; });
   body.innerHTML =
     '<div class="sp-toolbar"><input type="search" id="sp-q" placeholder="Rechercher un numéro, un nom, une formule…" value="' + esc2(u.q) + '">' +
     (sp.cols.indexOf("societe") >= 0 ? '<select id="sp-soc"><option value="ALL">Toutes les sociétés</option>' + Object.keys(socs).sort().map(function (s) { return "<option" + (u.soc === s ? " selected" : "") + ">" + esc2(s) + "</option>"; }).join("") + "</select>" : "") +
     (admin ? '<button class="btn btn-yellow" id="sp-add">Ajouter une ligne</button><button class="btn btn-dark" id="sp-imp">Importer Excel</button>' : "") +
     '<button class="btn btn-dark" id="sp-exp">Exporter Excel</button></div>' +
+    (Object.keys(types).length ? '<div class="sp-types" role="group" aria-label="Type de connexion">' + [["", "Tous les types", { n: d.rows.length, m: d.rows.reduce(function (s, r) { return s + (parseInt(r.montant, 10) || 0); }, 0) }]].concat(Object.keys(types).sort().map(function (t) { return [t, t, types[t]]; })).map(function (t) {
+      return '<button type="button" data-type="' + esc2(t[0]) + '" aria-pressed="' + ((u.type || "") === t[0]) + '"><b>' + esc2(t[1]) + "</b><span>" + fmtN(t[2].n) + (t[2].n > 1 ? " lignes · " : " ligne · ") + fmtN(t[2].m) + " F HT</span></button>"; }).join("") + "</div>" : "") +
     '<div class="result-count">' + fmtN(rows.length) + " ligne(s)" + (rows.length !== d.rows.length ? " sur " + fmtN(d.rows.length) : "") + "</div>" +
     (d.rows.length ? '<div class="tbl-wrap"><table><thead><tr>' + sp.cols.map(function (c) { return "<th" + (c === "montant" ? ' class="num"' : "") + ">" + label(sp, c) + "</th>"; }).join("") + "</tr></thead><tbody>" +
       shown.map(function (r) {
         return '<tr class="' + (admin ? "sp-row-click" : "") + '" data-uid="' + esc2(r.uid) + '">' + sp.cols.map(function (c) {
-          if (c === "numero") return '<td class="mono">' + esc2(r.numero) + "</td>";
-          if (c === "montant") return '<td class="num">' + (r.montant ? fmtN(r.montant) : "—") + "</td>";
-          return "<td>" + (esc2(r[c]) || '<span style="color:var(--muted)">—</span>') + "</td>";
+          if (c === "compte") { // une seule cellule par compte : le paiement se fait par compte
+            var cp = r.compte || ""; if (vus[cp]) return ""; vus[cp] = 1;
+            var l = grp.g[cp], tot = l.reduce(function (s, x) { return s + (parseInt(x.montant, 10) || 0); }, 0);
+            return '<td class="sp-cpt" data-label="Compte" rowspan="' + nbVus[cp] + '"><b>' + (esc2(cp) || "Sans compte") + "</b><span>" + fmtN(l.length) + (l.length > 1 ? " lignes" : " ligne") + "</span><span>" + fmtN(tot) + " F HT</span></td>";
+          }
+          if (c === "numero") return '<td class="mono" data-label="' + esc2(label(sp, c)) + '">' + esc2(r.numero) + "</td>";
+          if (c === "montant") return '<td class="num" data-label="' + esc2(label(sp, c)) + '">' + (r.montant ? fmtN(r.montant) : "—") + "</td>";
+          return '<td data-label="' + esc2(label(sp, c)) + '">' + (esc2(valeur(r, c)) || '<span style="color:var(--muted)">—</span>') + "</td>";
         }).join("") + "</tr>";
       }).join("") + "</tbody></table></div>" +
       (rows.length > shown.length ? '<div class="sp-more"><button class="btn btn-dark" id="sp-more">Afficher plus (' + fmtN(rows.length - shown.length) + " restantes)</button></div>" : "")
@@ -295,6 +341,7 @@ function renderLines(k) {
   var qEl = document.getElementById("sp-q"), t;
   qEl.oninput = function () { clearTimeout(t); t = setTimeout(function () { u.q = qEl.value; u.limit = 200; renderLines(k); var n = document.getElementById("sp-q"); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }, 200); };
   var sEl = document.getElementById("sp-soc"); if (sEl) sEl.onchange = function () { u.soc = sEl.value; renderLines(k); };
+  body.querySelectorAll("[data-type]").forEach(function (b) { b.onclick = function () { u.type = b.dataset.type; u.limit = 200; renderLines(k); }; });
   var more = document.getElementById("sp-more"); if (more) more.onclick = function () { u.limit += 500; renderLines(k); };
   document.getElementById("sp-exp").onclick = function () { exportExcel(k, rows); };
   if (admin) {
@@ -308,7 +355,7 @@ function renderLines(k) {
 
 function exportExcel(k, rows) {
   var sp = SPACES[k];
-  var aoa = [sp.cols.map(function (c) { return label(sp, c); })].concat(rows.map(function (r) { return sp.cols.map(function (c) { return c === "montant" ? (parseInt(r.montant, 10) || "") : r[c]; }); }));
+  var aoa = [sp.cols.map(function (c) { return label(sp, c); })].concat(rows.map(function (r) { return sp.cols.map(function (c) { return c === "montant" ? (parseInt(r.montant, 10) || "") : valeur(r, c); }); }));
   var wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), sp.label.slice(0, 30));
   XLSX.writeFile(wb, (sp.op + " " + sp.label).replace(/[^A-Za-z0-9 ]/g, "").replace(/ +/g, "_") + "_" + new Date().toISOString().slice(0, 10) + ".xlsx");
 }
@@ -316,11 +363,11 @@ function exportExcel(k, rows) {
 // ── Fiche d'une ligne (ajout / modification / retrait) ──
 function openEdit(k, uid) {
   var sp = SPACES[k], r = uid ? (DATA[k].rows.find(function (x) { return x.uid === uid; }) || {}) : {};
-  var fields = sp.cols.concat(["sim", "compte", "remarques"].filter(function (c) { return sp.cols.indexOf(c) < 0; }));
+  var fields = sp.cols.filter(function (c) { return c !== "type" && c !== "compte"; }).concat(["sim", "compte", "remarques"].filter(function (c) { return sp.cols.indexOf(c) < 0; }));
   var bg = document.createElement("div"); bg.className = "modal-bg open";
   bg.innerHTML = '<div class="modal"><div class="modal-header"><div class="modal-title">' + (uid ? "Modifier la ligne" : "Nouvelle ligne") + " · " + sp.op + " " + sp.label + '</div><button class="btn btn-dark btn-sm" data-x>Fermer</button></div>' +
     '<div class="grid-2">' + fields.map(function (c) {
-      return '<div class="field' + (c === "remarques" ? " col-2" : "") + '"><div class="lbl">' + label(sp, c) + (c === "numero" ? ' <span class="lbl-req">*</span>' : "") + '</div><input data-f="' + c + '" value="' + esc2(r[c]) + '"' + (c === "montant" ? ' inputmode="numeric"' : "") + "></div>";
+      return '<div class="field' + (c === "remarques" ? " col-2" : "") + '"><div class="lbl">' + label(sp, c) + (c === "numero" ? ' <span class="lbl-req">*</span>' : "") + '</div><input data-f="' + c + '" value="' + esc2(c === "compte" && !uid ? sp.compte : r[c]) + '"' + (c === "montant" ? ' inputmode="numeric"' : "") + "></div>";
     }).join("") + "</div>" +
     '<div style="display:flex;gap:8px;justify-content:space-between;flex-wrap:wrap;margin-top:8px">' +
     (uid ? '<button class="btn btn-red" data-del>Retirer (archiver)</button>' : "<span></span>") +
@@ -411,7 +458,7 @@ async function readInvoice(k, file) {
     pages.push(txt);
     if (status && p % 10 === 0) status.textContent = "Lecture de la page " + p + " / " + pdf.numPages + "…";
   }
-  return sp.parser === "mtn" ? SpaceParsers.mtn(pages) : SpaceParsers.orange(pages, sp.parser === "orange_internet" ? "internet" : "mobile");
+  return sp.parser === "fixe" ? SpaceParsers.fixe(pages) : sp.parser === "mtn" ? SpaceParsers.mtn(pages) : SpaceParsers.orange(pages, sp.parser === "orange_internet" ? "internet" : "mobile");
 }
 
 function compare(k, inv) {

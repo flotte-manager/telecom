@@ -18,6 +18,7 @@
     switching = (async function () {
       if (_pushTimer) { clearTimeout(_pushTimer); await cloudPush(); }
       while (_pushing) await new Promise(function (r) { setTimeout(r, 100); });
+      if (_pushEchec) { await cloudPush(); if (_pushEchec) { switching = null; throw new Error("non enregistré"); } }
       stopRealtime();
       OPERATEUR = op;
       STATE.records = []; STATE.requests = []; STATE.journal = [];
