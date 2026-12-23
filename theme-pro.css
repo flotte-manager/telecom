@@ -204,3 +204,7 @@ html:not(.light) tbody tr.no-dotation:hover { background:#5a2a3b !important; }
 td.sp-cpt { vertical-align:top !important; border-right:1px solid var(--brd); background:var(--s1); min-width:130px; white-space:nowrap; cursor:default; }
 td.sp-cpt b { display:block; color:var(--text); }
 td.sp-cpt span { display:block; font-size:12px; color:var(--muted); margin-top:3px; }
+
+/* SIM GPS sans véhicule rattaché */
+.gps .veh { font-weight:600; }
+.gps .sans { color:var(--orange); font-weight:600; }

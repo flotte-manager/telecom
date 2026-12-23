@@ -39,6 +39,29 @@ function text(body: string, status = 200) {
   return new Response(body, { status, headers: { "Content-Type": "text/plain; charset=utf-8" } });
 }
 
+// deno-lint-ignore no-explicit-any
+async function accuse(db: any, key: string, from: string, r: any, libelle: string, rows: string, url: string) {
+  try {
+    const nom = String(r.rh_name || "").trim();
+    if (!nom) return;
+    const { data } = await db.from("flotte_profiles").select("email,name,company,extra_companies").eq("role", "rh").eq("name", nom);
+    // deno-lint-ignore no-explicit-any
+    const qui = (data || []).filter((p: any) => p.company === r.rh_company || (p.extra_companies || []).includes(r.rh_company));
+    if (qui.length !== 1 || !qui[0].email) return; // demande créée par l'admin, ou RH non reconnu sans doute possible
+    const html = `<div style="font-family:Arial,sans-serif;font-size:14px;color:#111">
+<p>Bonjour ${esc(nom)},</p>
+<p>Votre demande est bien enregistrée dans Flotte Manager. Elle sera étudiée par le responsable télécom.</p>
+<table>${rows}</table>
+<p><a href="${esc(url)}">Suivre ma demande</a></p></div>`;
+    const res = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ from, to: [qui[0].email], reply_to: DEFAULT_TO, subject: `Demande reçue : ${libelle}${r.nom ? " – " + r.nom : ""}`, html }),
+    });
+    if (!res.ok) console.error("Accusé RH", res.status, (await res.text()).slice(0, 300));
+  } catch (e) { console.error("Accusé RH", e); }
+}
+
 Deno.serve(async (req) => {
   if (req.method !== "POST") return text("Méthode non autorisée", 405);
 
@@ -115,5 +138,8 @@ Deno.serve(async (req) => {
     await db.from("flotte_notifications").update({ sent_at: null, error: err }).eq("uid", uid);
     return text("Échec de l'envoi", 502);
   }
+  // Accusé de réception au RH qui a fait la demande. Resend n'écrit aux autres
+  // adresses que si le domaine de NOTIFY_FROM est vérifié : sinon, rien ne part.
+  if (!isAcces && !/@resend\.dev>?$/.test(from.trim())) await accuse(db, key, from, r, libelle, rows, lien.href);
   return text("OK", 200);
 });

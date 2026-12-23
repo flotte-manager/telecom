@@ -213,7 +213,8 @@ async function loadSpace(k) {
     var rows = await sbSelectAll(sp.table, "uid");
     if (sp.seul) rows = rows.filter(function (r) { return r.compte === sp.seul; });
     if (sp.sauf) rows = rows.filter(function (r) { return r.compte !== sp.sauf; });
-    rows.sort(function (a, b) { return String(a.titulaire || a.numero).localeCompare(String(b.titulaire || b.numero)); });
+    // SIM GPS : les lignes sans véhicule passent à la fin
+    rows.sort(function (a, b) { return (k === "orange_gps" ? !a.titulaire - !b.titulaire : 0) || String(a.titulaire || a.numero).localeCompare(String(b.titulaire || b.numero)); });
     DATA[k].rows = rows; DATA[k].loaded = true; DATA[k].error = null;
   } catch (e) { DATA[k].error = e.message || String(e); }
   DATA[k].loading = false;
@@ -299,6 +300,12 @@ function renderSpace() {
 // Type affiché ; « À préciser » quand la formule ne permet pas de savoir
 function typeDe(r) { return SpaceParsers.type(r.formule) || "À préciser"; }
 function valeur(r, c) { return c === "type" ? typeDe(r) : r[c]; }
+// SIM GPS : chaque ligne facturée doit correspondre à un véhicule
+function vehicules(rows, choix) {
+  var n = rows.filter(function (r) { return String(r.titulaire || "").trim(); }).length;
+  return '<div class="sp-types" role="group" aria-label="Véhicule rattaché">' + [["", "Toutes les lignes", rows.length], ["avec", "Avec véhicule", n], ["sans", "Sans véhicule", rows.length - n]].map(function (t) {
+    return '<button type="button" data-veh="' + t[0] + '" aria-pressed="' + (choix === t[0]) + '"><b>' + t[1] + "</b><span>" + fmtN(t[2]) + " lignes</span></button>"; }).join("") + "</div>";
+}
 // Les lignes d'un même compte se suivent
 function parCompte(rows) {
   var g = {}, ordre = [];
@@ -311,6 +318,7 @@ function filtered(k) {
   return rows.filter(function (r) {
     if (u.soc !== "ALL" && r.societe !== u.soc) return false;
     if (u.type && typeDe(r) !== u.type) return false;
+    if (k === "orange_gps" && u.veh && (u.veh === "avec") !== !!String(r.titulaire || "").trim()) return false;
     if (!q) return true;
     return ["numero", "titulaire", "fonction", "societe", "site", "formule", "compte", "sim", "remarques"].some(function (c) { return String(r[c] || "").toLowerCase().indexOf(q) >= 0; });
   });
@@ -330,8 +338,9 @@ function renderLines(k) {
     '<button class="btn btn-dark" id="sp-exp">Exporter Excel</button></div>' +
     (Object.keys(types).length ? '<div class="sp-types" role="group" aria-label="Type de connexion">' + [["", "Tous les types", { n: d.rows.length, m: d.rows.reduce(function (s, r) { return s + (parseInt(r.montant, 10) || 0); }, 0) }]].concat(Object.keys(types).sort().map(function (t) { return [t, t, types[t]]; })).map(function (t) {
       return '<button type="button" data-type="' + esc2(t[0]) + '" aria-pressed="' + ((u.type || "") === t[0]) + '"><b>' + esc2(t[1]) + "</b><span>" + fmtN(t[2].n) + (t[2].n > 1 ? " lignes · " : " ligne · ") + fmtN(t[2].m) + " F HT</span></button>"; }).join("") + "</div>" : "") +
+    (k === "orange_gps" && d.rows.length ? vehicules(d.rows, u.veh || "") : "") +
     '<div class="result-count">' + fmtN(rows.length) + " ligne(s)" + (rows.length !== d.rows.length ? " sur " + fmtN(d.rows.length) : "") + "</div>" +
-    (d.rows.length ? '<div class="tbl-wrap"><table><thead><tr>' + sp.cols.map(function (c) { return "<th" + (c === "montant" ? ' class="num"' : "") + ">" + label(sp, c) + "</th>"; }).join("") + "</tr></thead><tbody>" +
+    (d.rows.length ? '<div class="tbl-wrap"><table' + (k === "orange_gps" ? ' class="gps"' : "") + '><thead><tr>' + sp.cols.map(function (c) { return "<th" + (c === "montant" ? ' class="num"' : "") + ">" + label(sp, c) + "</th>"; }).join("") + "</tr></thead><tbody>" +
       shown.map(function (r) {
         return '<tr class="' + (admin ? "sp-row-click" : "") + '" data-uid="' + esc2(r.uid) + '">' + sp.cols.map(function (c) {
           if (c === "compte") { // une seule cellule par compte : le paiement se fait par compte
@@ -341,6 +350,7 @@ function renderLines(k) {
           }
           if (c === "numero") return '<td class="mono" data-label="' + esc2(label(sp, c)) + '">' + esc2(r.numero) + "</td>";
           if (c === "montant") return '<td class="num" data-label="' + esc2(label(sp, c)) + '">' + (r.montant ? fmtN(r.montant) : "—") + "</td>";
+          if (k === "orange_gps" && c === "titulaire") return '<td class="veh" data-label="' + esc2(label(sp, c)) + '">' + (esc2(r.titulaire) || '<span class="sans">Sans véhicule</span>') + "</td>";
           return '<td data-label="' + esc2(label(sp, c)) + '">' + (esc2(valeur(r, c)) || '<span style="color:var(--muted)">—</span>') + "</td>";
         }).join("") + "</tr>";
       }).join("") + "</tbody></table></div>" +
@@ -350,6 +360,7 @@ function renderLines(k) {
   var qEl = document.getElementById("sp-q"), t;
   qEl.oninput = function () { clearTimeout(t); t = setTimeout(function () { u.q = qEl.value; u.limit = 200; renderLines(k); var n = document.getElementById("sp-q"); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }, 200); };
   var sEl = document.getElementById("sp-soc"); if (sEl) sEl.onchange = function () { u.soc = sEl.value; renderLines(k); };
+  body.querySelectorAll("[data-veh]").forEach(function (b) { b.onclick = function () { u.veh = b.dataset.veh; u.limit = 200; renderLines(k); }; });
   body.querySelectorAll("[data-type]").forEach(function (b) { b.onclick = function () { u.type = b.dataset.type; u.limit = 200; renderLines(k); }; });
   var more = document.getElementById("sp-more"); if (more) more.onclick = function () { u.limit += 500; renderLines(k); };
   document.getElementById("sp-exp").onclick = function () { exportExcel(k, rows); };
@@ -558,12 +569,12 @@ function renderCompare(k) {
   }).join("") + "</div>" +
     (u.cmpTab === "gone" ? '<div class="sp-note">Ces lignes restent dans la base tant que vous ne les retirez pas. Retirées, elles sont conservées dans les archives.</div>' : "") +
     (actions[u.cmpTab] && list.length ? '<div class="sp-toolbar"><label style="display:flex;gap:6px;align-items:center;font-size:13px;color:var(--muted)"><input type="checkbox" id="sp-all" style="width:16px;height:16px"> Tout sélectionner</label><span id="sp-sel" class="sp-note" style="margin:0">0 sélectionnée</span><span style="flex:1"></span><button class="btn btn-yellow" id="sp-apply">' + actions[u.cmpTab] + "</button></div>" : "") +
-    (list.length ? '<div class="tbl-wrap"><table><thead><tr>' + (actions[u.cmpTab] ? "<th></th>" : "") + "<th>" + label(sp, "numero") + "</th><th>" + label(sp, "titulaire") + "</th><th>Formule</th>" +
+    (list.length ? '<div class="tbl-wrap"><table' + (k === "orange_gps" ? ' class="gps"' : "") + '><thead><tr>' + (actions[u.cmpTab] ? "<th></th>" : "") + "<th>" + label(sp, "numero") + "</th><th>" + label(sp, "titulaire") + "</th><th>Formule</th>" +
       '<th>Site / chantier</th>' + (u.cmpTab === "diff" ? '<th class="num">Base</th><th class="num">Facture</th><th class="num">Écart</th>' : '<th class="num">Montant HT</th>') + (u.cmpTab !== "same" ? "<th>Raison probable</th>" : "") + "</tr></thead><tbody>" +
       list.slice(0, 1500).map(function (it, i) {
         var r = it.inv || it.base, b = it.base || {};
         return "<tr>" + (actions[u.cmpTab] ? '<td><input type="checkbox" class="sp-chk" data-i="' + i + '" style="width:16px;height:16px"></td>' : "") +
-          '<td class="mono">' + esc2(r.numero) + "</td><td>" + (esc2(b.titulaire || r.titulaire) || "—") + "</td><td>" + (esc2(r.formule || b.formule) || "—") + "</td>" +
+          '<td class="mono">' + esc2(r.numero) + "</td><td" + (k === "orange_gps" ? ' class="veh"' : "") + ">" + (esc2(b.titulaire || r.titulaire) || (k === "orange_gps" ? '<span class="sans">Sans véhicule</span>' : "—")) + "</td><td>" + (esc2(r.formule || b.formule) || "—") + "</td>" +
           "<td>" + (esc2(b.site) || "—") + "</td>" +
           (u.cmpTab === "diff" ? '<td class="num">' + fmtN(b.montant) + '</td><td class="num"><b>' + fmtN(it.inv.montant) + '</b></td><td class="num">' + (function (d) { return (d > 0 ? "+" : "") + fmtN(d); })((parseInt(it.inv.montant, 10) || 0) - (parseInt(b.montant, 10) || 0)) + "</td>" : '<td class="num">' + fmtN(r.montant) + "</td>") +
           (u.cmpTab !== "same" ? '<td style="font-size:12px;color:var(--dim)">' + esc2(ecartRaison(u.cmpTab, it)) + "</td>" : "") + "</tr>";
