@@ -227,16 +227,8 @@
     var f = FORMULES && FORMULES[String(l[1]).replace(/\s/g, "").toLowerCase()];
     return f ? SpaceParsers.type(f) : "";
   }
-  // Type d'une ligne de montant : écrit à la main > nom de la ligne > types des sites du même compte
-  function typeRow(f, i) {
-    var r = f.rows[i], c = normC(r.compte), t = r.type || "";
-    if (t && normC(t) !== c) return t;   // le n° de compte recopié dans cette case n'est pas un type
-    if (/T[ÉE]L[ÉE]PHON/i.test(r.site)) return "Téléphone fixe";
-    var s = typeSite([r.site, r.tel || ""]); if (s) return s;
-    if (!f.liste.length || !c || normC(f.rows[0].compte) !== c) return "";
-    var vus = f.liste.map(typeSite);
-    return ["FTTH", "Box", "LSI"].filter(function (x) { return vus.indexOf(x) >= 0; }).join(" / ");
-  }
+  // Type d'une ligne de montant : écrit à la main, sinon d'après son nom (un n° de compte recopié n'est pas un type)
+  function typeRow(r) { return r.type && normC(r.type) !== normC(r.compte) ? r.type : /T[ÉE]L[ÉE]PHON/i.test(r.site) ? "Téléphone fixe" : typeSite([r.site, r.tel || ""]); }
   async function lireFormules() {
     if (FORMULES) return;
     try {
@@ -316,39 +308,55 @@
 
   // ── Affichage ──
   var ROOT = null;
+  // Sites regroupés par compte : la téléphonie fixe a le sien, les autres vont avec le compte de la 1re ligne de montant
+  function groupes(f) {
+    if (!f.liste.length) return [];
+    var meme = function (c) { return f.rows.map(function (r, i) { return c && normC(r.compte) === c ? i : -1; }).filter(function (i) { return i >= 0; }); };
+    var c1 = f.rows[0] ? normC(f.rows[0].compte) : "", iFixe = -1;
+    f.rows.forEach(function (r, i) { if (iFixe < 0 && i && r.compte && normC(r.compte) !== c1 && /T[ÉE]L[ÉE]PHON/i.test(r.site)) iFixe = i; });
+    var fixes = iFixe < 0 ? [] : f.liste.filter(function (l) { return typeSite(l) === "Téléphone fixe"; });
+    return [{ rows: c1 ? meme(c1) : f.rows[0] ? [0] : [], sites: f.liste.filter(function (l) { return fixes.indexOf(l) < 0; }) }, { rows: fixes.length ? meme(normC(f.rows[iFixe].compte)) : [], sites: fixes }].filter(function (g) { return g.sites.length; });
+  }
+  // Montant d'un compte : il vient de la facture qui porte ce numéro de compte, sauf saisie à la main
+  function montant(f, i, md, editable, ids) {
+    var l = ids.map(function (x) { return amountOf(f, x, md); }), v = l.reduce(function (t, x) { return x.v == null ? t : (t || 0) + Number(x.v); }, null);
+    if (!editable) return esc(fmt(v));
+    var a = l.filter(function (x) { return x.src === "manuel"; })[0] || l.filter(function (x) { return x.src === "facture"; })[0] || l[0];
+    return '<input class="pt-in" data-f="' + f.id + '" data-i="' + i + '" data-g="' + ids.join(",") + '" value="' + esc(a.src === "manuel" ? v : "") + '" placeholder="' + esc(a.src === "facture" ? fmt(v) : a.src === "double" ? "—" : "à saisir") + '">' +
+      (a.src === "facture" ? '<span class="pt-tag ok" title="' + esc(a.f.nom + (a.f.periode ? " · " + a.f.periode : "")) + '">facture</span>' + (a.f.p ? ' <button class="btn btn-dark btn-sm" data-voir="' + esc(a.f.p) + '">Voir</button>' : "") : a.src === "manuel" ? '<span class="pt-tag">saisi</span>' : a.src === "double" ? '<span class="pt-tag" title="Ce compte est déjà sur une autre ligne : sa facture n\'est comptée qu\'une fois">compte déjà compté</span>' : '<span class="pt-tag warn">manquant</span>');
+  }
   function ficheHTML(f, md, editable) {
     var tot = totalOf(f, md), n = 0, ce = editable ? ' contenteditable="true"' : "";
     var h = '<div class="pt-titre"' + (editable ? ' data-edit="titre" data-f="' + f.id + '" data-raw="' + esc(f.titre) + '" contenteditable="true"' : "") + ">" + esc(fill(f.titre)) + "</div>";
     h += '<table class="pt-tbl"><thead><tr><th>N°</th>' + f.cols.map(function (c) { return "<th>" + esc(c) + "</th>"; }).join("") + "</tr></thead><tbody>";
-    // Le compte de la 1re ligne de montant vaut pour tous les sites au-dessus : une seule cellule fusionnée
-    var nf = 0, cpt = f.liste.length && f.rows[0] ? normC(f.rows[0].compte) : "";
-    if (cpt) while (f.rows[nf] && normC(f.rows[nf].compte) === cpt) nf++;
-    var celCpt = nf ? '<td rowspan="' + (f.liste.length + nf) + '" class="pt-cpt" style="text-align:center;vertical-align:middle;font-weight:700"' + ce + ' data-edit="row" data-f="' + f.id + '" data-i="0" data-k="compte" data-n="' + nf + '" data-raw="' + esc(f.rows[0].compte) + '">' + esc(fill(f.rows[0].compte)) + "</td>" : "";
-    // La téléphonie fixe a son propre compte : ses numéros vont avec lui, pas avec le compte Internet
-    var iFixe = -1; f.rows.forEach(function (r, i) { if (iFixe < 0 && i >= nf && r.compte && /T[ÉE]L[ÉE]PHON/i.test(r.site)) iFixe = i; });
-    var fixes = nf && iFixe >= 0 ? f.liste.filter(function (l) { return typeSite(l) === "Téléphone fixe"; }) : [];
-    if (nf) celCpt = celCpt.replace(/rowspan="\d+"/, 'rowspan="' + (f.liste.length - fixes.length + nf) + '"');
-    var celFixe = fixes.length ? '<td rowspan="' + (fixes.length + 1) + '" class="pt-cpt" style="text-align:center;vertical-align:middle;font-weight:700"' + ce + ' data-edit="row" data-f="' + f.id + '" data-i="' + iFixe + '" data-k="compte" data-raw="' + esc(f.rows[iFixe].compte) + '">' + esc(fill(f.rows[iFixe].compte)) + "</td>" : "";
-    var site = function (l) {
-      var i = f.liste.indexOf(l), fx = fixes.indexOf(l), premier = fx < 0 && f.liste.filter(function (x) { return fixes.indexOf(x) < 0; })[0] === l;
-      n++;
-      h += "<tr><td class=\"c\">" + n + "</td><td" + ce + ' data-edit="liste" data-f="' + f.id + '" data-i="' + i + '" data-k="0">' + esc(fill(l[0])) + "</td><td" + ce + ' data-edit="liste" data-f="' + f.id + '" data-i="' + i + '" data-k="2">' + esc(typeSite(l)) + "</td><td" + ce + ' data-edit="liste" data-f="' + f.id + '" data-i="' + i + '" data-k="1">' + esc(l[1]) + "</td>" + (fx === 0 ? celFixe : fx > 0 ? "" : nf ? (premier ? celCpt : "") : "<td></td>") + "<td></td>" +
-        (editable ? '<td class="pt-x"><button data-del="liste" data-f="' + f.id + '" data-i="' + i + '" title="Supprimer">×</button></td>' : "") + "</tr>";
-    };
-    f.liste.forEach(function (l) { if (fixes.indexOf(l) < 0) site(l); });
+    // Comme dans « Point Internet VR 3.0 » : un compte = une cellule fusionnée sur tous ses sites, et son montant fusionné à côté.
+    // Les lignes de montant d'un compte qui a des sites ne s'affichent donc plus à part.
+    var pris = {}, attr = function (g) { return ' rowspan="' + g.sites.length + '" style="text-align:center;vertical-align:middle;font-weight:700"'; };
+    groupes(f).forEach(function (g) {
+      g.rows.forEach(function (i) { pris[i] = 1; });
+      var types = g.sites.map(function (l) { return typeSite(l); });
+      g.sites.forEach(function (l, j) {
+        var i = f.liste.indexOf(l), k0 = g.rows[0], suite = 1; n++;
+        while (types[j + suite] === types[j]) suite++;
+        var cell = function (k, v, plus) { return "<td" + (plus || "") + ce + ' data-edit="liste" data-f="' + f.id + '" data-i="' + i + '" data-k="' + k + '">' + esc(v) + "</td>"; };
+        h += '<tr><td class="c">' + n + "</td>" + cell(0, fill(l[0])) +
+          // À l'impression, les types identiques qui se suivent sont fusionnés ; à l'écran chaque case reste modifiable
+          (editable || !types[j] ? cell(2, types[j]) : j && types[j - 1] === types[j] ? "" : cell(2, types[j], suite > 1 ? ' rowspan="' + suite + '" style="text-align:center;vertical-align:middle"' : ' style="text-align:center"')) +
+          cell(1, l[1]) +
+          (j ? "" : k0 == null ? "<td" + attr(g) + "></td><td" + attr(g) + "></td>" :
+            '<td class="pt-cpt"' + attr(g) + ce + ' data-edit="row" data-f="' + f.id + '" data-i="' + k0 + '" data-k="compte" data-g="' + g.rows.join(",") + '" data-raw="' + esc(f.rows[k0].compte) + '">' + esc(fill(f.rows[k0].compte)) + "</td>" +
+            '<td class="num pt-mt"' + attr(g) + ">" + montant(f, k0, md, editable, g.rows) + "</td>") +
+          (editable ? '<td class="pt-x"><button data-del="liste" data-f="' + f.id + '" data-i="' + i + '" title="Supprimer">×</button></td>' : "") + "</tr>";
+      });
+    });
     f.rows.forEach(function (r, i) {
-      if (i === iFixe) fixes.forEach(site);
-      var a = amountOf(f, i, md);
-      n = f.liste.length ? n : n + 1;
-      h += "<tr class=\"pt-amt\"><td class=\"c\">" + (f.liste.length ? "" : n) + "</td>" +
-        ["site", "type", "tel", "compte"].map(function (k) { if (k === "compte" && (i < nf || (fixes.length && i === iFixe))) return ""; var tl = k === "tel" ? telOf(f, i, md) : null;
+      if (pris[i]) return; n++;
+      h += '<tr class="pt-amt"><td class="c">' + n + "</td>" +
+        ["site", "type", "tel", "compte"].map(function (k) { var tl = k === "tel" ? telOf(f, i, md) : null;
           if (tl && tl.src) return "<td" + ce + ' data-edit="tel" data-f="' + f.id + '" data-i="' + i + '"' + (editable ? ' title="' + (tl.src === "facture" ? "Lu sur la facture" : "Corrigé à la main pour ce mois ; videz la case pour revenir à la facture") + '"' : "") + ">" + esc(tl.v) + "</td>";
-          var val = k === "type" ? typeRow(f, i) : r[k];
+          var val = k === "type" ? typeRow(r) : r[k];
           return "<td" + ce + ' data-edit="row" data-f="' + f.id + '" data-i="' + i + '" data-k="' + k + '" data-raw="' + esc(val) + '">' + esc(fill(val)) + "</td>"; }).join("") +
-        '<td class="num">' + (editable
-          ? '<input class="pt-in" data-f="' + f.id + '" data-i="' + i + '" value="' + esc(a.src === "manuel" ? a.v : "") + '" placeholder="' + esc(a.src === "facture" ? fmt(a.v) : a.src === "double" ? "—" : "à saisir") + '">' +
-            (a.src === "facture" ? '<span class="pt-tag ok" title="' + esc(a.f.nom + (a.f.periode ? " · " + a.f.periode : "")) + '">facture</span>' + (a.f.p ? ' <button class="btn btn-dark btn-sm" data-voir="' + esc(a.f.p) + '">Voir</button>' : "") : a.src === "manuel" ? '<span class="pt-tag">saisi</span>' : a.src === "double" ? '<span class="pt-tag" title="Ce compte est déjà sur une autre ligne : sa facture n\'est comptée qu\'une fois">compte déjà compté</span>' : '<span class="pt-tag warn">manquant</span>')
-          : esc(fmt(a.v))) + "</td>" +
+        '<td class="num">' + montant(f, i, md, editable, [i]) + "</td>" +
         (editable ? '<td class="pt-x"><button data-del="row" data-f="' + f.id + '" data-i="' + i + '" title="Supprimer">×</button></td>' : "") + "</tr>";
     });
     h += '<tr class="pt-total"><td></td><td colspan="4">TOTAL</td><td class="num">' + fmt(tot) + "</td>" + (editable ? "<td></td>" : "") + "</tr></tbody></table>";
@@ -427,7 +435,7 @@
           var li = f.liste[+el.dataset.i]; if (el.dataset.k === "2" && v === typeSite(li)) return; // type proposé, non corrigé
           li[+el.dataset.k] = v;
         }
-        else for (var j = 0; j < (+el.dataset.n || 1); j++) f.rows[+el.dataset.i + j][el.dataset.k] = v;
+        else (el.dataset.g || el.dataset.i).split(",").forEach(function (j) { f.rows[+j][el.dataset.k] = v; });
         saveCfg(); render();
       };
       el.onkeydown = function (e) { if (e.key === "Enter") { e.preventDefault(); el.blur(); } };
@@ -435,7 +443,8 @@
     qa(".pt-in").forEach(function (inp) {
       inp.onchange = function () {
         var md = monthData(), key = inp.dataset.f + ":" + inp.dataset.i, v = inp.value.replace(/\D/g, "");
-        if (v === "") delete md.manuel[key]; else md.manuel[key] = parseInt(v, 10);
+        inp.dataset.g.split(",").forEach(function (j) { delete md.manuel[inp.dataset.f + ":" + j]; });   // un seul montant par compte
+        if (v !== "") md.manuel[key] = parseInt(v, 10);
         saveMonth(md); render();
       };
     });
@@ -497,7 +506,7 @@
   async function printFiches(list) {
     await lireFormules();   // les types de connexion viennent de la base Internet
     var md = monthData(), missing = [], sans = [];
-    list.forEach(function (f) { f.rows.forEach(function (r, i) { if (manque(f, i, md)) missing.push(fill(r.site)); }); });
+    list.forEach(function (f) { f.rows.forEach(function (r, i) { if (manque(f, i, md)) missing.push(normC(r.site) === normC(r.compte) ? "compte " + r.compte : fill(r.site)); }); });
     var facs = list.map(function (f) { return facturesDe(f, md); });
     facs.forEach(function (l) { l.forEach(function (x) { if (!x.p && !x.local) sans.push(x.site === x.compte ? "compte " + x.compte : x.site + " (compte " + x.compte + ")"); }); });
     var avis = (missing.length ? "Montant manquant pour : " + missing.join(", ") + ".\n\n" : "") +
