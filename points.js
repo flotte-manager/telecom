@@ -187,6 +187,26 @@
     if (r.error || !r.data) { if (w) w.close(); showToast("Ouverture impossible : " + (r.error ? r.error.message : ""), "warn"); return; }
     if (w) { try { w.opener = null; } catch (e) {} w.location.href = r.data.signedUrl; } else window.location.href = r.data.signedUrl;
   }
+  // PDF d'origine d'une facture du mois : l'exemplaire en ligne, sinon celui qui vient d'être déposé
+  async function pdfDe(cle) {
+    var b = RECENTS[MONTH + ":" + cle], x = monthData().factures[cle];
+    if (!b) { var r = await espace().download(x.p); if (r.error || !r.data) throw new Error(r.error ? r.error.message : "PDF introuvable"); b = r.data; }
+    return URL.createObjectURL(new Blob([b], { type: "application/pdf" }));
+  }
+  async function voirFacture(cle) {
+    var x = monthData().factures[cle]; if (x && x.p) return voirSigne(x.p);
+    var w = window.open("", "_blank"); try { var u = await pdfDe(cle); if (w) w.location.href = u; else window.location.href = u; } catch (e) { if (w) w.close(); showToast("Ouverture impossible : " + e.message, "warn"); }
+  }
+  // Imprime la première page de la facture, comme derrière la fiche (la facture entière s'imprime depuis « Voir »)
+  async function imprimerFacture(cle) {
+    var w = window.open("", "_blank"); if (!w) { alert("Autorise les fenêtres pop-up pour imprimer."); return; }
+    try {
+      var x = monthData().factures[cle], im = await premierePage({ p: x.p, local: RECENTS[MONTH + ":" + cle] });
+      w.document.write('<!DOCTYPE html><meta charset="utf-8"><title>Facture ' + esc(cle) + "</title><style>@page{size:A4 " + (im.large ? "landscape" : "portrait") + ";margin:6mm}body{margin:0}img{display:block;margin:0 auto;max-width:100%;max-height:" + (im.large ? 196 : 283) + 'mm}</style><img alt="Facture ' + esc(cle) + '" src="' + im.src + '">');
+      w.document.close(); await w.document.images[0].decode().catch(function () {});
+      setTimeout(function () { if (!w.closed) { w.focus(); w.print(); } }, 200);
+    } catch (e) { w.close(); showToast("Impression impossible : " + e.message, "warn"); }
+  }
   async function retirerSigne(id, p) {
     if (!confirm("Supprimer ce scan de la fiche signée ?")) return;
     var md = monthData(); md.signes[id] = signesDe(md, id).filter(function (s) { return s.p !== p; });
@@ -383,6 +403,13 @@
         return "<div><span class=\"pt-f\">" + esc(r.nom) + "</span><span>" + esc(r.operateur || "") + (r.compte ? " · compte " + esc(r.compte) : "") + (r.periode ? " · " + esc(r.periode) : "") + (r.lignes ? " · " + fmt(r.lignes) + (r.lignes > 1 ? " lignes" : " ligne") : "") + "</span><b>" + (r.ttc != null ? fmt(r.ttc) + " F" : "") + "</b>" + st + "</div>";
       }).join("") + "</div>";
     }
+    // Factures importées ce mois : chacune se voit et s'imprime
+    var cles = Object.keys(md.factures);
+    if (cles.length) h += '<div class="pt-imp"><div><span class="pt-f">Factures du mois (' + cles.length + ")</span></div>" + cles.map(function (c) {
+      var x = md.factures[c], ok = x.p || RECENTS[MONTH + ":" + c];
+      return '<div><span class="pt-f">' + esc(x.nom || c) + "</span><span>" + esc(x.operateur || "") + " · compte " + esc(c) + "</span><b>" + fmt(x.ttc) + " F</b>" +
+        (ok ? '<button class="btn btn-dark btn-sm" data-fvoir="' + esc(c) + '">Voir</button><button class="btn btn-dark btn-sm" data-fimp="' + esc(c) + '">Imprimer</button>' : '<span class="pt-tag warn">PDF non gardé : dépose-la à nouveau</span>') + "</div>";
+    }).join("") + "</div>";
     // Choix des fiches à imprimer
     var ch = choisies().length;
     h += '<div class="pt-choix"><style>.pt-choix{border:1px solid var(--brd);border-radius:12px;background:var(--card-bg);padding:16px;margin:14px 0}.pt-choix h3{margin:0 0 12px;font-size:16px;color:var(--text)}' +
@@ -473,6 +500,8 @@
     qa("[data-choix]").forEach(function (c) { c.onchange = function () { NON[c.dataset.choix] = !c.checked; render(); }; });
     qa("[data-scan]").forEach(function (c) { c.onchange = function () { ajouterSigne(Array.from(c.files), c.dataset.scan === "*" ? choisies().map(function (f) { return f.id; }) : [c.dataset.scan]); }; });
     qa("[data-voir]").forEach(function (b) { b.onclick = function () { voirSigne(b.dataset.voir); }; });
+    qa("[data-fvoir]").forEach(function (b) { b.onclick = function () { voirFacture(b.dataset.fvoir); }; });
+    qa("[data-fimp]").forEach(function (b) { b.onclick = function () { imprimerFacture(b.dataset.fimp); }; });
     qa("[data-off]").forEach(function (b) { b.onclick = function () { retirerSigne(b.dataset.f, b.dataset.off); }; });
     q("#pt-tout").onclick = function () { var tout = choisies().length === CFG.length; CFG.forEach(function (f) { NON[f.id] = tout; }); render(); };
     q("#pt-reset").onclick = function (e) { e.preventDefault(); if (confirm("Remettre les 4 fiches comme à l'origine ? Tes modifications de lignes seront perdues (pas les factures importées).")) { CFG = defaults(); saveCfg(); render(); } };
