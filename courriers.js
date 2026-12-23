@@ -260,7 +260,7 @@
       }; }); });
     box.querySelectorAll("[data-x]").forEach(function (b) { b.onclick = function () { C.l.splice(b.dataset.x, 1); if (!C.l.length) C.l.push(ligne()); dessiner(); }; });
     var on = function (i, f) { var e = $(i); if (e) e.onclick = f; };
-    on("co-plus", function () { C.l.push(Object.assign(ligne(), { f: C.l[C.l.length - 1].f, d: C.l[C.l.length - 1].d })); dessiner(); var a = box.querySelectorAll("[data-c=n]"); a[a.length - 1].focus(); });
+    on("co-plus", function () { C.l.push(Object.assign(ligne(), { f: C.l[C.l.length - 1].f, d: C.l[C.l.length - 1].d })); dessiner(); });
     on("co-cons", consolider); on("co-pdf", telecharger); on("co-imp", imprimer); on("co-env", envoyer); on("co-mod", function () { $("co-file").click(); });
     $("co-cachet").onchange = function () { C.cachet = this.checked; maj(); }; $("co-file").onchange = function () { if (this.files[0]) importer(this.files[0]); };
     histo(); maj();
