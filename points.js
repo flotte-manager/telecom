@@ -227,6 +227,16 @@
     var f = FORMULES && FORMULES[String(l[1]).replace(/\s/g, "").toLowerCase()];
     return f ? SpaceParsers.type(f) : "";
   }
+  // Type d'une ligne de montant : écrit à la main > nom de la ligne > types des sites du même compte
+  function typeRow(f, i) {
+    var r = f.rows[i], c = normC(r.compte), t = r.type || "";
+    if (t && normC(t) !== c) return t;   // le n° de compte recopié dans cette case n'est pas un type
+    if (/T[ÉE]L[ÉE]PHON/i.test(r.site)) return "Téléphone fixe";
+    var s = typeSite([r.site, r.tel || ""]); if (s) return s;
+    if (!f.liste.length || !c || normC(f.rows[0].compte) !== c) return "";
+    var vus = f.liste.map(typeSite);
+    return ["FTTH", "Box", "LSI"].filter(function (x) { return vus.indexOf(x) >= 0; }).join(" / ");
+  }
   async function lireFormules() {
     if (FORMULES) return;
     try {
@@ -333,7 +343,8 @@
       h += "<tr class=\"pt-amt\"><td class=\"c\">" + (f.liste.length ? "" : n) + "</td>" +
         ["site", "type", "tel", "compte"].map(function (k) { if (k === "compte" && (i < nf || (fixes.length && i === iFixe))) return ""; var tl = k === "tel" ? telOf(f, i, md) : null;
           if (tl && tl.src) return "<td" + ce + ' data-edit="tel" data-f="' + f.id + '" data-i="' + i + '"' + (editable ? ' title="' + (tl.src === "facture" ? "Lu sur la facture" : "Corrigé à la main pour ce mois ; videz la case pour revenir à la facture") + '"' : "") + ">" + esc(tl.v) + "</td>";
-          return "<td" + ce + ' data-edit="row" data-f="' + f.id + '" data-i="' + i + '" data-k="' + k + '" data-raw="' + esc(r[k]) + '">' + esc(fill(r[k])) + "</td>"; }).join("") +
+          var val = k === "type" ? typeRow(f, i) : r[k];
+          return "<td" + ce + ' data-edit="row" data-f="' + f.id + '" data-i="' + i + '" data-k="' + k + '" data-raw="' + esc(val) + '">' + esc(fill(val)) + "</td>"; }).join("") +
         '<td class="num">' + (editable
           ? '<input class="pt-in" data-f="' + f.id + '" data-i="' + i + '" value="' + esc(a.src === "manuel" ? a.v : "") + '" placeholder="' + esc(a.src === "facture" ? fmt(a.v) : a.src === "double" ? "—" : "à saisir") + '">' +
             (a.src === "facture" ? '<span class="pt-tag ok" title="' + esc(a.f.nom + (a.f.periode ? " · " + a.f.periode : "")) + '">facture</span>' + (a.f.p ? ' <button class="btn btn-dark btn-sm" data-voir="' + esc(a.f.p) + '">Voir</button>' : "") : a.src === "manuel" ? '<span class="pt-tag">saisi</span>' : a.src === "double" ? '<span class="pt-tag" title="Ce compte est déjà sur une autre ligne : sa facture n\'est comptée qu\'une fois">compte déjà compté</span>' : '<span class="pt-tag warn">manquant</span>')
@@ -484,6 +495,7 @@
     } finally { pdf.destroy(); }
   }
   async function printFiches(list) {
+    await lireFormules();   // les types de connexion viennent de la base Internet
     var md = monthData(), missing = [], sans = [];
     list.forEach(function (f) { f.rows.forEach(function (r, i) { if (manque(f, i, md)) missing.push(fill(r.site)); }); });
     var facs = list.map(function (f) { return facturesDe(f, md); });
