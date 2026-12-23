@@ -145,6 +145,7 @@ function visibleSpaces() {
   // Cellule de contrôle : uniquement les SIM GPS Orange, en consultation
   var coup = !isAdmin() && STATE.auth && (STATE.auth.droits || []).indexOf("coupure") >= 0 ? ["coupures"] : [];
   if (STATE.auth && STATE.auth.role === "gps") return ["orange_gps"].concat(coup);
+  if (STATE.auth && STATE.auth.role === "consult") return Consultation.espaces();
   return Object.keys(SPACES).filter(function (k) { return k !== "coupures" && (isAdmin() || SPACES[k].rh); }).concat(coup);
 }
 
@@ -648,5 +649,5 @@ logout = async function () {
   var st = document.querySelector("#app-header .stats-bar"); if (st) st.style.display = "";
   return _origLogout.apply(this, arguments);
 };
-window.FlotteSpaces = { switchSpace: switchSpace, SPACES: SPACES, DATA: DATA, current: function () { return CUR; } };
+window.FlotteSpaces = { visibles: visibleSpaces, switchSpace: switchSpace, SPACES: SPACES, DATA: DATA, current: function () { return CUR; } };
 })();

@@ -207,6 +207,7 @@
         "\n\nTotal à justifier : " + fr(t) + " FCFA TTC\n\nDès réception de ces documents, nous pourrons traiter les factures concernées. Ce rapprochement concerne uniquement les licences Microsoft, il est distinct de la flotte mobile.\n\nMerci d'avance pour votre retour.\n\nCordialement,\n\nSERGE ADON\nInformaticien\nResponsable Telecom\nPorteo Group\n05 65 01 47 86 / 07 77 18 40 34\nserge.adon@porteo-group.com\nwww.porteo-group.com\nBoulevard VGE, carrefour Marcory, Imm.PORTEO" });
   }
 
+  window.LicencesMS = { somme: somme, filtrer: function (f) { FI = f; q = ""; } };   // pour le tableau de bord
   window.renderLicences = function (root) { box = root; dessiner(); charger(); };
   document.addEventListener("keydown", function (e) { if (e.key === "Escape" && $("li-m") && !occupe) fermer(); });
   var _lo = logout; logout = function () { L = []; pret = false; box = null; fermer(); return _lo.apply(this, arguments); };

@@ -32,7 +32,7 @@
     if (!box || typeof STATE === "undefined" || !STATE || !STATE.auth) return;
     var el = document.getElementById("m-who");
     if (!el) { el = document.createElement("div"); el.id = "m-who"; box.appendChild(el); }
-    var role = STATE.auth.role === "admin" ? "Admin" : STATE.auth.role === "gps" ? "Cellule de contrôle" : "RH";
+    var role = STATE.auth.role === "admin" ? "Admin" : STATE.auth.role === "gps" ? "Cellule de contrôle" : STATE.auth.role === "consult" ? "Consultation" : "RH";
     var soc = (STATE.auth.companies && STATE.auth.companies.length ? STATE.auth.companies.join(" + ") : STATE.auth.company) || "";
     var rest = " · " + role + (soc ? " · " + soc : "");
     if (el.dataset.v === (STATE.auth.name || "") + rest) return;   // rien à changer (évite une boucle)

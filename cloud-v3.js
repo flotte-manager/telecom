@@ -363,8 +363,8 @@ async function callRHUsers(payload) {
 async function loadRHUsers() {
   try {
     var d = await callRHUsers({ action: "list" });
-    STATE.rhUsers = (d.users || []).filter(function (u) { return u.role === "rh" || u.role === "gps"; }).map(function (u) {
-      return { _uid: u.user_id, name: u.name, company: u.company, extra: u.extra_companies || [], login: u.email,
+    STATE.rhUsers = (d.users || []).filter(function (u) { return u.role !== "admin"; }).map(function (u) {
+      return { _uid: u.user_id, role: u.role, name: u.name, company: u.company, extra: u.extra_companies || [], login: u.email,
                createdAt: u.created_at ? new Date(u.created_at).toLocaleDateString("fr-FR") : "" };
     });
     var dr = await SB.from("flotte_profiles").select("user_id,droits");
@@ -411,7 +411,7 @@ function changerMdpOblige() {
 }
 
 renderUsers = function () {
-  document.getElementById("users-list-title").textContent = "👤 Comptes RH existants (" + STATE.rhUsers.length + ")";
+  document.getElementById("users-list-title").textContent = "👤 Comptes existants (" + STATE.rhUsers.length + ")";
   if (!STATE.rhUsers.length) {
     document.getElementById("users-list").innerHTML = '<div class="empty"><div class="empty-icon">🔒</div>Aucun compte RH créé</div>';
     return;
@@ -424,10 +424,10 @@ renderUsers = function () {
       '<span>📧 <span style="color:var(--blue)">' + esc(u.login) + '</span></span>' +
       (u.createdAt ? '<span>📅 ' + esc(u.createdAt) + '</span>' : '') +
       '</div></div>' +
-      '<button class="btn btn-dark btn-sm" style="flex-shrink:0" title="Sociétés gérées" onclick="editUserCompanies(\'' + u._uid + '\')">🏢</button>' +
-      (u.droits ? '<button class="btn btn-sm ' + (u.droits.indexOf("coupure") >= 0 ? "btn-green" : "btn-dark") + '" style="flex-shrink:0" title="Donner ou retirer le droit de signaler une coupure" aria-pressed="' + (u.droits.indexOf("coupure") >= 0) + '" onclick="basculerDroitCoupure(\'' + u._uid + '\')">Coupures : ' + (u.droits.indexOf("coupure") >= 0 ? "oui" : "non") + "</button>" : "") +
+      (u.role === "consult" ? "" : '<button class="btn btn-dark btn-sm" style="flex-shrink:0" title="Sociétés gérées" onclick="editUserCompanies(\'' + u._uid + '\')">🏢</button>') +
+      (u.droits && u.role !== "consult" ? '<button class="btn btn-sm ' + (u.droits.indexOf("coupure") >= 0 ? "btn-green" : "btn-dark") + '" style="flex-shrink:0" title="Donner ou retirer le droit de signaler une coupure" aria-pressed="' + (u.droits.indexOf("coupure") >= 0) + '" onclick="basculerDroitCoupure(\'' + u._uid + '\')">Coupures : ' + (u.droits.indexOf("coupure") >= 0 ? "oui" : "non") + "</button>" : "") +
       '<button class="btn btn-dark btn-sm" style="flex-shrink:0" title="Nouveau mot de passe" onclick="resetUserPassword(\'' + u._uid + '\')">🔑</button>' +
-      '<button class="btn btn-red btn-sm" style="flex-shrink:0" onclick="deleteUser(\'' + u._uid + '\')">🗑️</button>' +
+      '<button class="btn btn-red btn-sm" style="flex-shrink:0" onclick="deleteUser(\'' + u._uid + '\')">🗑️</button>' + (window.Consultation ? Consultation.choix(u) : "") +
       '</div>';
   }).join("");
 };
@@ -468,8 +468,8 @@ createUser = async function () {
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { showUserMsg("Adresse email invalide", "red"); return; }
   if (mdpFaible(password)) { showUserMsg(mdpFaible(password), "red"); return; }
   try {
-    var gps = company === "__GPS__";
-    await callRHUsers({ action: "create", name: name, email: email, company: gps ? "CELLULE CONTRÔLE" : company, role: gps ? "gps" : "rh", password: password });
+    var gps = company === "__GPS__", voir = company === "__CONSULT__";
+    await callRHUsers({ action: "create", name: name, email: email, company: gps ? "CELLULE CONTRÔLE" : voir ? "CONSULTATION" : company, role: gps ? "gps" : voir ? "consult" : "rh", password: password });
     await loadRHUsers(); renderUsers();
     ["new-user-name", "new-user-login", "new-user-password"].forEach(function (id) { document.getElementById(id).value = ""; });
     showCredentials(name, email, password);
