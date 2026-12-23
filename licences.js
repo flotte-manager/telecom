@@ -3,8 +3,8 @@
 //  Pour chaque facture : le bon pour accord (BPA) signé ou non, ce qui
 //  est payé, et ce que MTN réclame encore d'après son état de compte.
 //  Règle : une facture sans BPA signé n'est pas due, MTN doit la justifier.
-//  Table « licences_factures » et pièces (espace privé « points ») :
-//  administrateur seul.
+//  Table « licences_factures » : administrateur seul. Les pièces ne sont
+//  pas copiées ici : on garde seulement le lien vers OneDrive ou Outlook.
 // ════════════════════════════════════════════════════════════════
 (function () {
   // ── Calculs (testés à part) ──
@@ -54,13 +54,17 @@
 
   var L = [], pret = false, err = "", box = null, FI = "", q = "", E = null, occupe = false;
   var ETAT = { sans: ["Sans bon signé", "--orange"], du: ["À payer", "--red"], perdu: ["Payé, pas enregistré chez MTN", "--purple"], paye: ["Payé", "--green"], attente: ["Facture à recevoir", "--muted"] };
-  var PIECES = { facture: "Facture", bpa: "Bon pour accord", paiement: "Preuve de paiement" };
+  var PIECES = { facture: "Facture", bpa: "Bon signé", paiement: "Chèque" };
+  // Liens acceptés : OneDrive, SharePoint, Outlook, Google Drive
+  function lienOk(u) { try { var x = new URL(u); return x.protocol === "https:" && /(^|\.)(sharepoint\.com|1drv\.ms|onedrive\.live\.com|outlook\.office(365)?\.com|outlook\.cloud\.microsoft|drive\.google\.com|docs\.google\.com)$/i.test(x.hostname); } catch (e) { return false; } }
+  function pieces(r, t) { return (r.pieces || []).filter(function (p) { return (!t || p.t === t) && lienOk(p.u); }); }
+  // Pièces attendues mais absentes : la facture toujours, le bon et le chèque quand ils existent
+  function manque(r) { return Object.keys(PIECES).filter(function (t) { return !pieces(r, t).length && (t === "facture" ? n(r.montant) : t === "bpa" ? r.bpa === "signe" : n(r.paye)); }); }
   function $(i) { return document.getElementById(i); }
   function h(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
   function fr(x) { return n(x).toLocaleString("fr-FR").replace(/[\u202f\u00a0]/g, " "); }
   function dfr(d) { return /^\d{4}-/.test(d || "") ? d.slice(8, 10) + "/" + d.slice(5, 7) + "/" + d.slice(0, 4) : ""; }
   function table() { return SB.from("licences_factures"); }
-  function espace() { return SB.storage.from("points"); }
   function ok(r) { if (r && r.error) throw new Error(r.error.message); return (r && r.data) || []; }
   function uid() { return "l" + Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
 
@@ -80,9 +84,9 @@
     s.textContent = ".op-btn.op-licences.active{border-color:#0f6cbd;background:color-mix(in srgb,#0f6cbd 12%,var(--s1))}" +
       ".li{color:var(--text);max-width:1100px;margin:0 auto}.li-h{display:flex;gap:9px;align-items:center;flex-wrap:wrap;margin-bottom:14px}.li-h h2{font-size:20px;margin:0 auto 0 0}.li-k{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:12px}.li-k button{border:1px solid var(--brd);background:var(--card-bg);border-radius:12px;padding:14px 16px;text-align:left;color:var(--text);font:14px var(--font);cursor:pointer}.li-k button[aria-pressed=true]{border-color:var(--blue);box-shadow:inset 0 0 0 1px var(--blue)}.li-k b{display:block;font-size:22px;margin:5px 0 3px;white-space:nowrap}.li-k small{font-size:13px;color:var(--muted)}" +
       ".li-n{font-size:14px;line-height:1.5;color:var(--dim);margin:0 0 12px}.li-c{background:var(--card-bg);border:1px solid var(--brd);border-radius:12px;padding:6px 16px 10px}.li-q{width:100%;padding:12px;border:1px solid var(--brd);border-radius:9px;background:var(--input-bg);color:var(--text);font:16px var(--font);margin:10px 0}" +
-      ".li-l{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 14px;width:100%;text-align:left;padding:13px 4px;border:0;border-top:1px solid var(--brd);background:none;color:var(--text);font:14px var(--font);cursor:pointer}.li-l:hover{background:var(--tbl-hover)}.li-l b{font-size:15px;overflow-wrap:anywhere}.li-l small{color:var(--muted);font-size:13px;line-height:1.45;overflow-wrap:anywhere}.li-l .r{text-align:right;white-space:nowrap}.li-e{display:inline-flex;justify-self:end;align-items:center;gap:6px;font-size:13px;font-weight:600}.li-e i{width:9px;height:9px;border-radius:50%}.li-v{padding:30px 12px;text-align:center;color:var(--muted);font-size:14px}" +
+      ".li-l{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 14px;width:100%;text-align:left;padding:13px 4px 8px;border:0;background:none;color:var(--text);font:14px var(--font);cursor:pointer}.li-l:hover{background:var(--tbl-hover)}.li-l b{font-size:15px;overflow-wrap:anywhere}.li-l small{color:var(--muted);font-size:13px;line-height:1.45;overflow-wrap:anywhere}.li-l .r{text-align:right;white-space:nowrap}.li-e{display:inline-flex;justify-self:end;align-items:center;gap:6px;font-size:13px;font-weight:600}.li-e i{width:9px;height:9px;border-radius:50%}.li-r{border-top:1px solid var(--brd);padding-bottom:10px}.li-pc{display:flex;gap:7px;flex-wrap:wrap;padding:0 4px}.li-pc a,.li-pc button,.li-pc span{font:600 13px var(--font);padding:8px 12px;border-radius:9px;border:1px solid var(--brd);background:var(--s1);color:var(--text);text-decoration:none}.li-pc a{border-color:var(--blue);color:var(--blue)}.li-pc .tt{background:var(--blue);border-color:var(--blue);color:#fff;cursor:pointer}.li-pc span{border-style:dashed;color:var(--orange);background:none}.li-v{padding:30px 12px;text-align:center;color:var(--muted);font-size:14px}" +
       "#li-m{position:fixed;inset:0;z-index:2600;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;padding:20px}.li-d{background:var(--card-bg);color:var(--text);border:1px solid var(--brd);border-radius:14px;width:100%;max-width:680px;max-height:100%;display:flex;flex-direction:column;overflow:hidden}.li-dt{display:flex;gap:10px;align-items:center;padding:16px 18px;border-bottom:1px solid var(--brd)}.li-dt h3{margin:0 auto 0 0;font-size:18px}.li-di{padding:14px 18px;overflow-y:auto;flex:1;min-height:0}.li-df{display:flex;gap:8px;padding:14px 18px calc(14px + env(safe-area-inset-bottom));border-top:1px solid var(--brd)}.li-df .btn-yellow{flex:1;padding:13px;font-size:15px}" +
-      ".li-g{display:grid;grid-template-columns:1fr 1fr;gap:12px}.li-g label{font-size:13px;color:var(--muted)}.li-g .w{grid-column:1/-1}.li-g input,.li-g select,.li-g textarea{width:100%;margin-top:4px;padding:10px;border:1px solid var(--brd);border-radius:8px;background:var(--input-bg);color:var(--text);font:15px var(--font)}.li-p{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px;align-items:center;font-size:14px}.li-p>b{flex:1 1 100%}.li-p .pc{display:inline-flex;border:1px solid var(--brd);border-radius:9px;overflow:hidden}.li-p .pc button{border:0;background:none;color:var(--text);font:600 13px var(--font);padding:9px 11px;cursor:pointer}.li-p .pc button+button{border-left:1px solid var(--brd);color:var(--red)}.li-up{position:relative;cursor:pointer}.li-up input{position:absolute;opacity:0;width:1px!important;height:1px!important;min-height:0!important}.li-up:focus-within{outline:2px solid var(--blue);outline-offset:2px}" +
+      ".li-g{display:grid;grid-template-columns:1fr 1fr;gap:12px}.li-g label{font-size:13px;color:var(--muted)}.li-g .w{grid-column:1/-1}.li-g input,.li-g select,.li-g textarea{width:100%;margin-top:4px;padding:10px;border:1px solid var(--brd);border-radius:8px;background:var(--input-bg);color:var(--text);font:15px var(--font)}.li-p{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px;align-items:center;font-size:14px}.li-p>b{flex:1 1 100%}.li-p .pc{display:inline-flex;border:1px solid var(--brd);border-radius:9px;overflow:hidden}.li-p .pc button{border:0;background:none;color:var(--text);font:600 13px var(--font);padding:9px 11px;cursor:pointer}.li-p .pc button+button{border-left:1px solid var(--brd);color:var(--red)}.li-as{flex:1 1 100%;font-size:13px;color:var(--muted);line-height:1.45}.li-up{position:relative;cursor:pointer}.li-up input{position:absolute;opacity:0;width:1px!important;height:1px!important;min-height:0!important}.li-up:focus-within{outline:2px solid var(--blue);outline-offset:2px}" +
       "@media(max-width:760px){.li-k{grid-template-columns:1fr 1fr;gap:8px}.li-k button{padding:12px}.li-k b{font-size:18px}.li-h h2{flex:1 1 100%}.li-h .btn{flex:1 1 45%}.li-g{grid-template-columns:1fr}#li-m{padding:0}.li-d{height:100%;max-width:none;border:0;border-radius:0}}";
     document.head.appendChild(s);
   }
@@ -97,11 +101,14 @@
   function ligne(r) {
     var c = calcul(r), e = ETAT[c.etat], m = n(r.montant), part = [];
     if (c.du) part.push("À payer : " + fr(c.du) + " F"); if (c.sans) part.push("Réclamé sans bon signé : " + fr(c.sans) + " F"); if (c.perdu) part.push("Payé, encore réclamé : " + fr(c.perdu) + " F"); if (c.paye) part.push("Payé : " + fr(c.paye) + " F");
-    return '<button type="button" class="li-l" data-u="' + h(r.uid) + '"><b>' + h(r.societe || "Société non indiquée") + '</b><b class="r">' + (m ? fr(m) + " F" : "—") + "</b><small>" + h([r.numero ? "Facture " + r.numero : "Sans numéro", dfr(r.date_facture), r.descriptif].filter(Boolean).join(" · ")) + '</small><span class="r li-e"><i style="background:var(' + e[1] + ')"></i>' + e[0] + "</span><small>" + h(part.join(" · ")) + ((r.pieces || []).length ? " · " + r.pieces.length + (r.pieces.length > 1 ? " pièces" : " pièce") : "") + (r.remarques ? "<br>" + h(r.remarques) : "") + "</small></button>";
+    var ps = pieces(r), mq = manque(r);
+    return '<div class="li-r"><button type="button" class="li-l" data-u="' + h(r.uid) + '"><b>' + h(r.societe || "Société non indiquée") + '</b><b class="r">' + (m ? fr(m) + " F" : "—") + "</b><small>" + h([r.numero ? "Facture " + r.numero : "Sans numéro", dfr(r.date_facture), r.descriptif].filter(Boolean).join(" · ")) + '</small><span class="r li-e"><i style="background:var(' + e[1] + ')"></i>' + e[0] + "</span><small>" + h(part.join(" · ")) + (r.remarques ? "<br>" + h(r.remarques) : "") + "</small></button>" +
+      (ps.length || mq.length ? '<div class="li-pc">' + (ps.length > 1 ? '<button type="button" class="tt" data-tt="' + h(r.uid) + '">Tout ouvrir</button>' : "") + Object.keys(PIECES).map(function (t) { return ps.filter(function (p) { return p.t === t; }).map(function (p) { return '<a href="' + h(p.u) + '" target="_blank" rel="noopener noreferrer" title="' + h(p.nom) + '">' + PIECES[t] + (/^https:\/\/outlook/i.test(p.u) ? " (mail)" : "") + "</a>"; }).join("") + (mq.indexOf(t) >= 0 ? '<span>' + PIECES[t] + " à trouver</span>" : ""); }).join("") + "</div>" : "") + "</div>";
   }
   function liste() {
     var l = visibles(), z = $("li-li"); if (!z) return;
     z.innerHTML = l.map(ligne).join("") || '<div class="li-v">' + (L.length ? "Rien trouvé." : "Aucune facture. Importez l'état de compte MTN ou ajoutez une facture.") + "</div>";
+    z.querySelectorAll("[data-tt]").forEach(function (b) { b.onclick = function () { toutOuvrir(L.find(function (r) { return r.uid === b.dataset.tt; })); }; });
     z.querySelectorAll("[data-u]").forEach(function (b) { b.onclick = function () { ouvrir(L.find(function (r) { return r.uid === b.dataset.u; })); }; });
   }
   function dessiner() {
@@ -110,7 +117,7 @@
     var s = somme(L), t = function (k, l, v, d) { return '<button type="button" data-f="' + k + '" aria-pressed="' + (FI === k) + '">' + l + "<b>" + fr(v) + "</b><small>" + d + "</small></button>"; };
     box.innerHTML = '<div class="li no-relabel"><div class="li-h"><h2>Licences Microsoft (MTN)</h2><button class="btn btn-yellow" id="li-mail">Demander les justificatifs</button><label class="btn btn-dark li-up">Importer l\'état de compte<input type="file" id="li-etat" accept=".xlsx,.xls"></label><button class="btn btn-dark" id="li-add">Ajouter une facture</button><button class="btn btn-dark" id="li-xl">Excel</button></div>' +
       (err ? '<div class="li-v">Chargement impossible : ' + h(err) + "</div>" : "") +
-      '<div class="li-k">' + t("recl", "MTN réclame", s.recl, "FCFA, d'après son état de compte") + t("du", "À payer", s.du, "FCFA, bon pour accord signé") + t("sans", "Sans bon signé", s.sans, "FCFA, à justifier par MTN") + t("paye", "Déjà payé", s.paye, "FCFA") + "</div>" +
+      '<div class="li-k">' + t("recl", "MTN réclame", s.recl, "FCFA, d'après son état de compte") + t("du", "À payer", s.du, "FCFA, bon signé") + t("sans", "Sans bon signé", s.sans, "FCFA, à justifier par MTN") + t("paye", "Déjà payé", s.paye, "FCFA") + "</div>" +
       (s.perdu ? '<p class="li-n">MTN réclame encore ' + fr(s.perdu) + " FCFA déjà payés. Vérifiez que le règlement a bien été remis.</p>" : "") +
       '<div class="li-c"><input type="search" class="li-q" id="li-q" placeholder="Chercher une société, une facture, un montant" value="' + h(q) + '"><div id="li-li"></div></div></div>';
     box.querySelectorAll("[data-f]").forEach(function (b) { b.onclick = function () { FI = FI === b.dataset.f ? "" : b.dataset.f; dessiner(); }; });
@@ -134,11 +141,11 @@
       '<label>Bon pour accord<select data-k="bpa">' + [["absent", "Pas de bon signé"], ["signe", "Signé"]].map(function (o) { return '<option value="' + o[0] + '"' + (E.bpa === o[0] ? " selected" : "") + ">" + o[1] + "</option>"; }).join("") + "</select></label>" + ch("Montant du bon signé TTC", "bpa_montant", 0, "num") + ch("Montant payé", "paye", 0, "num") + ch("Date de remise à MTN", "date_paiement", 0, "date") + ch("Chèque ou référence", "reference", 1) +
       '<label class="w">Remarque<textarea data-k="remarques" rows="3">' + h(E.remarques) + "</textarea></label></div>" +
       '<div class="li-p"><b>Pièces</b>' + E.pieces.map(function (p, i) { return '<span class="pc"><button type="button" data-voir="' + i + '" title="' + h(p.nom) + '">' + h(PIECES[p.t] || "Pièce") + '</button><button type="button" data-ot="' + i + '" aria-label="Retirer cette pièce">×</button></span>'; }).join("") +
-      Object.keys(PIECES).map(function (t) { return '<label class="btn btn-dark btn-sm li-up">+ ' + PIECES[t] + '<input type="file" data-pj="' + t + '" accept="application/pdf,image/*"></label>'; }).join("") + "</div></div>" +
+      Object.keys(PIECES).map(function (t) { return '<button type="button" class="btn btn-dark btn-sm" data-pj="' + t + '">+ ' + PIECES[t] + "</button>"; }).join("") + '<span class="li-as">Dans OneDrive : clic droit sur le fichier, « Copier le lien », puis collez-le ici. Le fichier reste dans OneDrive.</span></div></div>' +
       '<div class="li-df"><button class="btn btn-yellow" id="li-ok">Enregistrer</button>' + (E.uid ? '<button class="btn btn-dark" id="li-sup">Supprimer</button>' : "") + "</div></div>";
     $("li-x").onclick = fermer; $("li-ok").onclick = valider; if ($("li-sup")) $("li-sup").onclick = supprimer;
-    m.querySelectorAll("[data-pj]").forEach(function (i) { i.onchange = function () { joindre(i.files[0], i.dataset.pj); }; });
-    m.querySelectorAll("[data-voir]").forEach(function (b) { b.onclick = function () { voir(E.pieces[+b.dataset.voir]); }; });
+    m.querySelectorAll("[data-pj]").forEach(function (i) { i.onclick = function () { joindre(i.dataset.pj); }; });
+    m.querySelectorAll("[data-voir]").forEach(function (b) { b.onclick = function () { var p = E.pieces[+b.dataset.voir]; if (lienOk(p.u)) window.open(p.u, "_blank", "noopener"); }; });
     m.querySelectorAll("[data-ot]").forEach(function (b) { b.onclick = function () { if (!confirm("Retirer cette pièce ?")) return; lireChamps(); E.pieces.splice(+b.dataset.ot, 1); fiche(); }; });
   }
   async function valider() {
@@ -147,32 +154,26 @@
     if (E.numero && L.some(function (r) { return r.numero === E.numero && r.uid !== E.uid; })) { showToast("Cette facture est déjà dans la liste", "warn"); return; }
     if (E.bpa === "signe" && !n(E.bpa_montant)) E.bpa_montant = n(E.montant);
     if (E.bpa !== "signe") E.bpa_montant = 0;
-    var avant = (L.find(function (r) { return r.uid === E.uid; }) || {}).pieces || []; occupe = true;
+    occupe = true;
     try {
-      await enregistrer([E]); var garde = E.pieces.map(function (p) { return p.p; }), ot = avant.map(function (p) { return p.p; }).filter(function (p) { return garde.indexOf(p) < 0; });
-      if (ot.length) espace().remove(ot); fermer(); dessiner(); showToast("Facture enregistrée");
+      await enregistrer([E]); fermer(); dessiner(); showToast("Facture enregistrée");
     } catch (e) { showToast("Non enregistré : " + (e.message || e), "warn"); }
     occupe = false;
   }
   async function supprimer() {
-    if (occupe || !confirm("Supprimer cette facture du suivi ? Ses pièces seront effacées aussi.")) return; occupe = true;
-    try { ok(await table().delete().eq("uid", E.uid)); var u = E.uid, ps = (L.find(function (r) { return r.uid === u; }).pieces || []).map(function (p) { return p.p; }); if (ps.length) espace().remove(ps); L = L.filter(function (r) { return r.uid !== u; }); fermer(); dessiner(); showToast("Facture supprimée"); }
+    if (occupe || !confirm("Supprimer cette facture du suivi ? Les fichiers restent dans OneDrive.")) return; occupe = true;
+    try { ok(await table().delete().eq("uid", E.uid)); var u = E.uid; L = L.filter(function (r) { return r.uid !== u; }); fermer(); dessiner(); showToast("Facture supprimée"); }
     catch (e) { showToast("Suppression impossible : " + (e.message || e), "warn"); }
     occupe = false;
   }
-  async function joindre(f, t) {
-    if (!f || occupe) return; lireChamps();
-    var ext = { "application/pdf": "pdf", "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/heic": "heic" }[f.type];
-    if (!ext) { showToast("Choisissez un PDF ou une photo", "warn"); return; } if (f.size > 20 * 1048576) { showToast("Fichier trop lourd, 20 Mo au maximum", "warn"); return; }
-    occupe = true; showToast("Envoi de la pièce…"); var ici = E;
-    try { var p = "licences/" + Date.now() + "_" + Math.random().toString(36).slice(2, 7) + "." + ext; ok(await espace().upload(p, f, { contentType: f.type })); if (E === ici) { E.pieces.push({ p: p, nom: f.name, t: t }); fiche(); showToast("Pièce ajoutée, pensez à enregistrer"); } }
-    catch (e) { showToast("Pièce non envoyée : " + (e.message || e), "warn"); }
-    occupe = false;
+  function joindre(t) {
+    var u = (prompt("Collez le lien OneDrive : " + PIECES[t]) || "").trim(); if (!u) return;
+    if (!lienOk(u)) { showToast("Ce lien n'est pas un lien OneDrive, Outlook ou Google Drive", "warn"); return; }
+    lireChamps(); E.pieces.push({ t: t, nom: PIECES[t], u: u }); fiche(); showToast("Lien ajouté, pensez à enregistrer");
   }
-  async function voir(p) {
-    var w = window.open("", "_blank"), r = await espace().createSignedUrl(p.p, 600);
-    if (r.error || !r.data) { if (w) w.close(); showToast("Ouverture impossible", "warn"); return; }
-    if (w) { try { w.opener = null; } catch (e) {} w.location.href = r.data.signedUrl; } else window.location.href = r.data.signedUrl;
+  function toutOuvrir(r) {
+    var bloque = pieces(r).map(function (p) { var w = window.open(p.u, "_blank"); if (w) { try { w.opener = null; } catch (e) {} } return w; }).some(function (w) { return !w; });
+    if (bloque) showToast("Chrome a bloqué des onglets : cliquez sur l'icône à droite de l'adresse et choisissez « Toujours autoriser »", "warn");
   }
 
   // ── État de compte MTN, export, mail ──
@@ -189,10 +190,10 @@
     occupe = false; dessiner();
   }
   function excel() {
-    var a = [["Société", "Facture", "Description", "Date", "Échéance", "Montant TTC", "Bon signé TTC", "Payé", "Réclamé par MTN", "À payer", "Payé non enregistré", "Sans bon signé", "État", "Référence", "Remarque"]];
-    visibles().forEach(function (r) { var c = calcul(r); a.push([r.societe, r.numero, r.descriptif, dfr(r.date_facture), dfr(r.echeance), n(r.montant), r.bpa === "signe" ? n(r.bpa_montant) : "", c.paye, c.recl, c.du, c.perdu, c.sans, ETAT[c.etat][0], r.reference, r.remarques]); });
-    var s = somme(visibles()); a.push(["TOTAL", "", "", "", "", "", "", s.paye, s.recl, s.du, s.perdu, s.sans, "", "", ""]);
-    var ws = XLSX.utils.aoa_to_sheet(a), wb = XLSX.utils.book_new(); ws["!cols"] = [30, 16, 30, 12, 12, 15, 15, 15, 16, 15, 18, 16, 26, 26, 60].map(function (w) { return { wch: w }; });
+    var a = [["Société", "Facture", "Description", "Date", "Échéance", "Montant TTC", "Bon signé TTC", "Payé", "Réclamé par MTN", "À payer", "Payé non enregistré", "Sans bon signé", "État", "Référence", "Pièces à trouver", "Remarque"]];
+    visibles().forEach(function (r) { var c = calcul(r); a.push([r.societe, r.numero, r.descriptif, dfr(r.date_facture), dfr(r.echeance), n(r.montant), r.bpa === "signe" ? n(r.bpa_montant) : "", c.paye, c.recl, c.du, c.perdu, c.sans, ETAT[c.etat][0], r.reference, manque(r).map(function (t) { return PIECES[t]; }).join(", "), r.remarques]); });
+    var s = somme(visibles()); a.push(["TOTAL", "", "", "", "", "", "", s.paye, s.recl, s.du, s.perdu, s.sans, "", "", "", ""]);
+    var ws = XLSX.utils.aoa_to_sheet(a), wb = XLSX.utils.book_new(); ws["!cols"] = [30, 16, 30, 12, 12, 15, 15, 15, 16, 15, 18, 16, 26, 26, 26, 60].map(function (w) { return { wch: w }; });
     Object.keys(ws).forEach(function (k) { if (/^[F-L]\d+$/.test(k) && ws[k].t === "n") ws[k].z = "#,##0"; });
     XLSX.utils.book_append_sheet(wb, ws, "Licences Microsoft"); XLSX.writeFile(wb, "Licences_Microsoft_MTN_" + new Date().toISOString().slice(0, 10) + ".xlsx");
   }
