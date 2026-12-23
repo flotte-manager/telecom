@@ -194,6 +194,7 @@
     saveMonth(md); render();
     if (await file && !sert) { var r = await espace().remove([p]); if (r.error) console.warn("points scan", r.error); }
   }
+  var RECENTS = {}; // PDF déposés depuis l'ouverture de la page (mois:compte → fichier)
   var IMPORT = []; // résultats du dernier dépôt
   var NON = {};    // fiches décochées (id → vrai) : elles ne s'impriment pas
   var NOMS = { mtn: "MTN mobile et Internet", orange_mobile: "Orange mobile et GPS", orange_internet: "Orange Internet", gva: "GVA Canal Box" };
@@ -291,6 +292,7 @@
           var cle = normC(r.compte), chemin = mois + "/factures/" + cle.replace(/[^A-Z0-9.]/g, "") + "_" + Date.now() + ".pdf", up;
           try { up = await espace().upload(chemin, file, { contentType: "application/pdf" }); } catch (e) { up = { error: e }; }
           if (up.error) { chemin = ""; res.note = "montant gardé, PDF non enregistré en ligne"; console.warn("points facture", up.error); }
+          RECENTS[mois + ":" + cle] = file; // sert à l'impression si l'envoi en ligne a échoué
           var md = get("points_m_" + mois, null) || { factures: {}, manuel: {} }, avant = md.factures[cle];
           md.factures[cle] = { ttc: r.ttc, periode: r.periode, nom: file.name, operateur: r.operateur, lignes: r.lignes, p: chemin || (avant && avant.p) || "" };
           saveMonth(md, mois);
@@ -454,15 +456,44 @@
     qa("[data-off]").forEach(function (b) { b.onclick = function () { retirerSigne(b.dataset.f, b.dataset.off); }; });
     q("#pt-tout").onclick = function () { var tout = choisies().length === CFG.length; CFG.forEach(function (f) { NON[f.id] = tout; }); render(); };
     q("#pt-reset").onclick = function (e) { e.preventDefault(); if (confirm("Remettre les 4 fiches comme à l'origine ? Tes modifications de lignes seront perdues (pas les factures importées).")) { CFG = defaults(); saveCfg(); render(); } };
-    q("#pt-clear").onclick = function (e) { e.preventDefault(); if (confirm("Effacer les factures (PDF compris) et les montants saisis pour ce mois ? Les fiches signées sont gardées.")) { var pdfs = Object.values(monthData().factures).map(function (x) { return x.p; }).filter(Boolean); if (pdfs.length) setTimeout(async function () { if (await file) espace().remove(pdfs); }, 0); saveMonth({ factures: {}, manuel: {}, signes: monthData().signes || {} }); IMPORT = []; render(); } };
+    q("#pt-clear").onclick = function (e) { e.preventDefault(); if (confirm("Effacer les factures (PDF compris) et les montants saisis pour ce mois ? Les fiches signées sont gardées.")) { var pdfs = Object.values(monthData().factures).map(function (x) { return x.p; }).filter(Boolean); if (pdfs.length) setTimeout(async function () { if (await file) espace().remove(pdfs); }, 0); Object.keys(RECENTS).forEach(function (k) { if (k.indexOf(MONTH + ":") === 0) delete RECENTS[k]; }); saveMonth({ factures: {}, manuel: {}, signes: monthData().signes || {} }); IMPORT = []; render(); } };
   }
 
   // ── Impression ──
-  function printFiches(list) {
-    var md = monthData(), missing = [];
+  // Factures d'une fiche, dans l'ordre du tableau, une seule fois par compte
+  function facturesDe(f, md) {
+    var vus = {}, out = [];
+    f.rows.forEach(function (r) {
+      var c = normC(r.compte); if (!c || vus[c]) return; vus[c] = 1;
+      var x = md.factures[c]; out.push({ cle: c, site: fill(r.site), compte: r.compte, p: (x && x.p) || "", local: RECENTS[MONTH + ":" + c] || null });
+    });
+    return out;
+  }
+  // Première page d'une facture → image A4 nette
+  async function premierePage(x) {
+    var b = x.local;
+    if (!b) { var r = await espace().download(x.p); if (r.error || !r.data) throw new Error(r.error ? r.error.message : "PDF introuvable"); b = r.data; }
+    pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+    var pdf = await pdfjsLib.getDocument({ data: await b.arrayBuffer(), standardFontDataUrl: "https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/standard_fonts/" }).promise;
+    try {
+      var page = await pdf.getPage(1), v = page.getViewport({ scale: 1 });
+      v = page.getViewport({ scale: 2340 / Math.max(v.width, v.height) });
+      var c = document.createElement("canvas"); c.width = Math.round(v.width); c.height = Math.round(v.height);
+      await page.render({ canvasContext: c.getContext("2d"), viewport: v, intent: "print" }).promise;
+      return { src: c.toDataURL("image/jpeg", .92), large: c.width > c.height };
+    } finally { pdf.destroy(); }
+  }
+  async function printFiches(list) {
+    var md = monthData(), missing = [], sans = [];
     list.forEach(function (f) { f.rows.forEach(function (r, i) { if (manque(f, i, md)) missing.push(fill(r.site)); }); });
-    if (missing.length && !confirm("Montant manquant pour : " + missing.join(", ") + ".\nImprimer quand même ?")) return;
-    var css = "@page{size:A4 landscape;margin:14mm}body{font-family:Arial,Helvetica,sans-serif;color:#000;margin:0}" +
+    var facs = list.map(function (f) { return facturesDe(f, md); });
+    facs.forEach(function (l) { l.forEach(function (x) { if (!x.p && !x.local) sans.push(x.site === x.compte ? "compte " + x.compte : x.site + " (compte " + x.compte + ")"); }); });
+    var avis = (missing.length ? "Montant manquant pour : " + missing.join(", ") + ".\n\n" : "") +
+      (sans.length ? "Facture PDF absente, sa première page ne sera pas imprimée :\n- " + sans.join("\n- ") + "\nPour l'avoir, dépose à nouveau la facture dans ce mois.\n\n" : "");
+    if (avis && !confirm(avis + "Imprimer quand même ?")) return;
+    var css = "@page{size:A4 landscape;margin:14mm}@page facture{size:A4 portrait;margin:6mm}@page facturelarge{size:A4 landscape;margin:6mm}" +
+      ".fac{page:facture;page-break-after:always;text-align:center}.fac.large{page:facturelarge}.fac:last-child{page-break-after:auto}.fac img{display:block;margin:0 auto;max-width:100%;max-height:283mm}.fac.large img{max-height:196mm}" +
+      "body{font-family:Arial,Helvetica,sans-serif;color:#000;margin:0}" +
       ".pg{page-break-after:always}.pg:last-child{page-break-after:auto}" +
       ".pt-logo{display:block;height:44px;width:auto;margin:0 0 8px}.long .pt-logo{height:32px;margin:0 0 2px}" +
       ".pt-titre{text-align:center;font-weight:700;font-size:16px;margin:4px 0 14px;text-decoration:underline}" +
@@ -472,12 +503,31 @@
       ".pt-sign{display:flex;justify-content:space-between;margin-top:26px}.pt-sign div{width:40%;border:1px solid #000;height:90px;padding:6px 8px;font-weight:700;font-size:12px;text-align:center}" +
       // Fiche longue : lignes resserrées pour tenir sur une page (la cellule du compte reste entière)
       ".long .pt-titre{margin:0 0 8px}.long .pt-tbl{font-size:11px;line-height:13px}.long .pt-tbl th,.long .pt-tbl td{padding:1.5px 6px}.long .pt-sign{margin-top:12px}.long .pt-sign div{height:72px}";
-    var body = list.map(function (f) { return '<div class="pg' + (f.liste.length + f.rows.length > 18 ? " long" : "") + '"><img class="pt-logo" alt="PORTEO GROUP" src="' + LOGO_DATA + '">' + ficheHTML(f, md, false) + "</div>"; }).join("");
     var w = window.open("", "_blank");
     if (!w) { alert("Autorise les fenêtres pop-up pour imprimer."); return; }
+    var n = facs.reduce(function (t, l) { return t + l.filter(function (x) { return x.p || x.local; }).length; }, 0);
+    if (n) { w.document.write('<!DOCTYPE html><meta charset="utf-8"><title>Points</title><p style="font:18px Arial;padding:40px">Préparation des fiches et de ' + (n > 1 ? "leurs " + n + " factures" : "la facture") + "…</p>"); w.document.close(); }
+    // Chaque fiche, suivie de la première page de ses factures
+    var body = "", rates = [];
+    for (var i = 0; i < list.length; i++) {
+      var f = list[i];
+      body += '<div class="pg' + (f.liste.length + f.rows.length > 18 ? " long" : "") + '"><img class="pt-logo" alt="PORTEO GROUP" src="' + LOGO_DATA + '">' + ficheHTML(f, md, false) + "</div>";
+      for (var j = 0; j < facs[i].length; j++) {
+        var x = facs[i][j]; if (!x.p && !x.local) continue;
+        try { var im = await premierePage(x); body += '<div class="fac' + (im.large ? " large" : "") + '"><img alt="Facture ' + esc(x.compte) + '" src="' + im.src + '"></div>'; }
+        catch (e) { console.warn("points facture", x.compte, e); rates.push(x.compte); }
+        if (w.closed) return;
+      }
+    }
+    w.document.open();
     w.document.write("<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>Points " + esc(labels().MOIS.toLowerCase() + " " + labels().AN) + "</title><style>" + css + "</style></head><body>" + body + "</body></html>");
     w.document.close();
-    setTimeout(function () { w.focus(); w.print(); }, 300);
+    await Promise.all(Array.from(w.document.images).map(function (m) { return m.decode ? m.decode().catch(function () {}) : null; }));
+    setTimeout(function () {
+      if (w.closed) return; w.focus();
+      if (rates.length) w.alert("Première page non récupérée pour : compte " + rates.join(", compte ") + ".\nVérifie la connexion, puis relance l'impression.");
+      w.print();
+    }, 300);
   }
 
   window.renderPoints = function (root) { ROOT = root; render(); synchro(); lireFormules(); };
