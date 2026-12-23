@@ -76,8 +76,8 @@
   function okOp(x) { return (F.op === "Tous" || x.op === F.op) && okSoc(x); }
   function serv(k) { var l = D.serv[k].filter(okSoc); return { n: l.length, m: l.reduce(function (a, r) { return a + r.m; }, 0) }; }
   function calc() {
-    var now = cle(new Date()), mv = D.mv.filter(okOp), first = mv.length ? Math.min.apply(null, mv.map(function (x) { return x.m; })) : now;
-    var from = F.per === "1" ? now : F.per === "3" ? now - 2 : F.per === "an" ? now - (now % 12) : F.per === "12" ? now - 11 : first;
+    var now = cle(new Date()) - (F.per === "d" ? 1 : 0), mv = D.mv.filter(okOp), first = mv.length ? Math.min.apply(null, mv.map(function (x) { return x.m; })) : now;
+    var from = F.per === "1" || F.per === "d" ? now : F.per === "3" ? now - 2 : F.per === "an" ? now - (now % 12) : F.per === "12" ? now - 11 : first;
     var rec = D.rec.filter(okOp); mv = mv.filter(function (x) { return x.m >= from && x.m <= now; });
     var mois = [];
     for (var k = Math.max(from, F.per === "tout" ? first : Math.min(first, now)); k <= now; k++) mois.push({ k: k, ajout: 0, retrait: 0, dot: 0 });
@@ -192,12 +192,12 @@
     if (!box || !box.isConnected || box.style.display === "none" || !window.FlotteSpaces || FlotteSpaces.current() !== "bilan") return;
     css();
     if (!D) { box.innerHTML = '<div class="bi"><div class="bi-vide">' + (err ? "Chargement impossible : " + h(err) + '<br><br><button class="btn btn-dark" id="bi-re">Réessayer</button>' : "Chargement du tableau de bord…") + "</div></div>"; var b = document.getElementById("bi-re"); if (b) b.onclick = charger; return; }
-    var c = calc(), S = { mtn_internet: serv("mtn_internet"), orange_internet: serv("orange_internet"), orange_gps: serv("orange_gps") }, per = { "1": "ce mois-ci", "3": "sur 3 mois", an: "cette année", "12": "sur 12 mois", tout: "depuis le début" }[F.per];
+    var c = calc(), S = { mtn_internet: serv("mtn_internet"), orange_internet: serv("orange_internet"), orange_gps: serv("orange_gps") }, per = { "1": "ce mois-ci", d: "le mois dernier", "3": "sur 3 mois", an: "cette année", "12": "sur 12 mois", tout: "depuis le début" }[F.per];
     var mob = function (op) { var l = D.rec.filter(function (r) { return r.op === op && okSoc(r); }); return { n: l.length, m: l.reduce(function (s, r) { return s + r.dot; }, 0) }; };
     var lignes = [["MTN", "Flotte mobile", mob("MTN")], ["MTN", "Internet et LS", S.mtn_internet], ["Orange", "Flotte mobile", mob("Orange")], ["Orange", "Internet et LS", S.orange_internet], ["Orange", "SIM GPS", S.orange_gps]].filter(function (s) { return F.op === "Tous" || s[0] === F.op; });
     var trMax = Math.max.apply(null, c.tr.map(function (t) { return t.n; }));
     box.innerHTML = '<div class="bi"><div class="bi-top"><h2>Tableau de bord<small>' + (busy ? "Actualisation…" : err ? "Actualisation impossible : " + h(err) : "Mis à jour à " + at.toTimeString().slice(0, 5)) + (F.op === "Tous" ? "" : " · " + F.op) + (F.soc ? " · " + h(F.soc) : "") + " · mouvements " + per + "</small></h2>" +
-      '<div class="bi-act" style="display:contents">' + '<select id="bi-soc" aria-label="Société"><option value="">Toutes les sociétés</option>' + socs().map(function (s) { return "<option" + (s === F.soc ? " selected" : "") + ">" + h(s) + "</option>"; }).join("") + "</select>" + seg("op", F.op, [["Tous", "Tous"], ["MTN", "MTN"], ["Orange", "Orange"]]) + seg("per", F.per, [["1", "Ce mois"], ["3", "3 mois"], ["an", "Cette année"], ["12", "12 mois"], ["tout", "Tout"]]) +
+      '<div class="bi-act" style="display:contents">' + '<select id="bi-soc" aria-label="Société"><option value="">Toutes les sociétés</option>' + socs().map(function (s) { return "<option" + (s === F.soc ? " selected" : "") + ">" + h(s) + "</option>"; }).join("") + "</select>" + seg("op", F.op, [["Tous", "Tous"], ["MTN", "MTN"], ["Orange", "Orange"]]) + seg("per", F.per, [["1", "Ce mois"], ["d", "Mois dernier"], ["3", "3 mois"], ["an", "Cette année"], ["12", "12 mois"], ["tout", "Tout"]]) +
       '<button class="btn btn-dark" id="bi-re">Actualiser</button><button class="btn btn-dark" id="bi-xl">Excel</button><button class="btn btn-dark" id="bi-pdf">Imprimer / PDF</button></div></div>' +
       '<div class="bi-ks">' + kpi(fr(c.rec.length), "Numéros actifs", [c.tr[0].n ? fr(c.tr[0].n) + " sans dotation" : "", c.sansNom ? fr(c.sansNom) + " sans nom" : ""].filter(Boolean).join(" · ") || "tous complets", "act") + kpi(court(c.dot) + " F", "Dotation par mois", fr(c.dot) + " F", "dot") +
       kpi(fr(c.tot.ajout), "Ajouts", per, "ajout") + kpi(fr(c.tot.retrait), "Retraits", per, "retrait") + kpi(court(c.tot.libere) + " F", "Dotation des retirés", "par mois, " + per, "libere") + kpi(fr(c.dem), "Demandes en attente", "à traiter", "dem") + "</div>" +

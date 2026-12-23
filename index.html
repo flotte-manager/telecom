@@ -350,7 +350,7 @@
     .import-modes { flex-direction: column; }
   }
 </style>
-<link rel="stylesheet" href="theme-pro.css?v=3">
+<link rel="stylesheet" href="theme-pro.css?v=4">
 <link rel="stylesheet" href="pc.css?v=7">
 <link rel="stylesheet" href="mobile.css?v=9">
 </head>
@@ -1554,22 +1554,22 @@ async function verifyPassword(password, hash) {
 var GS_SYNC_STATUS = "idle";
 var GS_CONFIG = {
   url:     "",
-  secret:  "PORTEO2025SECRET",
+  secret:  "",
   enabled: false,
 };
 // Charger la config depuis localStorage
 (function() {
   try {
     // URL Google Sheets pré-configurée
-    const DEFAULT_URL    = "https://script.google.com/macros/s/AKfycbyXBmZ_J10OU6AQOSwHT5mNTGDHiARDYZ8n2uCsnz4TMZZFYYS5vPGXl-okcVgX58fHVw/exec";
-    const DEFAULT_SECRET = "PORTEO2025SECRET";
+    const DEFAULT_URL    = "";
+    const DEFAULT_SECRET = "";
     GS_CONFIG.url     = localStorage.getItem("flotte_gs_url")    || DEFAULT_URL;
     GS_CONFIG.secret  = localStorage.getItem("flotte_gs_secret") || DEFAULT_SECRET;
     // Activé par défaut si l'URL par défaut est présente
     const storedEnabled = localStorage.getItem("flotte_gs_enabled");
-    GS_CONFIG.enabled = storedEnabled !== null ? storedEnabled === "true" : true;
+    GS_CONFIG.enabled = storedEnabled === "true";
     // Sauvegarder dans localStorage si pas encore fait
-    if (!localStorage.getItem("flotte_gs_url")) {
+    if (DEFAULT_URL && !localStorage.getItem("flotte_gs_url")) {
       localStorage.setItem("flotte_gs_url",     DEFAULT_URL);
       localStorage.setItem("flotte_gs_secret",  DEFAULT_SECRET);
       localStorage.setItem("flotte_gs_enabled", "true");
@@ -5492,7 +5492,7 @@ try { document.getElementById("login-screen").style.display = "flex"; } catch(e)
 <script src="operateur.js?v=2"></script>
 <script src="demandes.js?v=5"></script>
 <script src="mails.js?v=5"></script>
-<script src="bilan.js?v=4"></script>
+<script src="bilan.js?v=5"></script>
 <script src="courriers.js?v=3"></script>
 <script src="points.js?v=5"></script>
 <script src="anciens.js?v=1"></script>

@@ -34,7 +34,7 @@ body { font-size:14px; letter-spacing:-.003em; -webkit-font-smoothing:antialiase
 .header-top { padding:14px 0 10px; }
 .logo-icon, .login-icon { font-size:0 !important; background:var(--yellow) !important; box-shadow:none !important; border-radius:10px; }
 .logo-icon { width:36px; height:36px; }
-.logo-icon::after, .login-icon::after { content:'PG'; font:700 14px/1 var(--font); color:#fff; letter-spacing:.5px; }
+.logo-icon::after, .login-icon::after { content:'FM'; font:700 14px/1 var(--font); color:#fff; letter-spacing:.5px; }
 html:not(.light) .logo-icon::after, html:not(.light) .login-icon::after { color:#0f1218; }
 .login-icon::after { font-size:22px; }
 .logo-title, html.light .logo-title, .login-title { color:var(--text) !important; font-weight:700; font-size:16px; letter-spacing:0; }
