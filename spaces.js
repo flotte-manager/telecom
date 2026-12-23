@@ -126,10 +126,11 @@ var SPACES = {
   courriers:       { op: "Courriers", label: "Courriers", custom: true, render: "renderCourriers" },
   puces:           { op: "Puces", label: "Puces vierges", custom: true, render: "renderPuces" },
   points:          { op: "Points", label: "Points mensuels", custom: true, render: "renderPoints" },
+  coupures:        { op: "Coupures", label: "Coupures", custom: true, render: "renderCoupures" },
   orange_gps:      { op: "Orange", label: "SIM GPS", table: "orange_gps", compte: "5.57012.128", parser: "orange", cols: ["compte", "numero", "titulaire", "site", "formule", "montant"], labels: { titulaire: "Véhicule / engin", site: "Site / chantier" } }
 };
-var ORDER = [["MTN", ["mtn_mobile", "mtn_internet"]], ["Orange", ["orange_mobile", "orange_internet", "orange_fixe", "orange_gps"]], ["Puces", ["puces"]], ["Courriers", ["courriers"]], ["Points", ["points"]], ["Bilan", ["bilan"]]];
-var OP_COLOR = { MTN: "var(--mtn)", Orange: "var(--orange-op)", Points: "var(--blue)", Bilan: "var(--yellow)", Courriers: "var(--green)", Puces: "var(--purple)" };
+var ORDER = [["MTN", ["mtn_mobile", "mtn_internet"]], ["Orange", ["orange_mobile", "orange_internet", "orange_fixe", "orange_gps"]], ["Puces", ["puces"]], ["Courriers", ["courriers"]], ["Points", ["points"]], ["Bilan", ["bilan"]], ["Coupures", ["coupures"]]];
+var OP_COLOR = { MTN: "var(--mtn)", Orange: "var(--orange-op)", Points: "var(--blue)", Bilan: "var(--yellow)", Courriers: "var(--green)", Puces: "var(--purple)", Coupures: "var(--red)" };
 var DATA = {};      // key -> {rows, loaded, loading}
 var UI = {};        // key -> {tab, q, soc, limit, cmp, cmpTab}
 var CUR = "mtn_mobile";
@@ -140,8 +141,9 @@ function label(sp, c) { return (sp.labels && sp.labels[c]) || F[c]; }
 function isAdmin() { return STATE.auth && STATE.auth.role === "admin"; }
 function visibleSpaces() {
   // Cellule de contrôle : uniquement les SIM GPS Orange, en consultation
-  if (STATE.auth && STATE.auth.role === "gps") return ["orange_gps"];
-  return Object.keys(SPACES).filter(function (k) { return isAdmin() || SPACES[k].rh; });
+  var coup = !isAdmin() && STATE.auth && (STATE.auth.droits || []).indexOf("coupure") >= 0 ? ["coupures"] : [];
+  if (STATE.auth && STATE.auth.role === "gps") return ["orange_gps"].concat(coup);
+  return Object.keys(SPACES).filter(function (k) { return k !== "coupures" && (isAdmin() || SPACES[k].rh); }).concat(coup);
 }
 
 // ── Barre des espaces dans l'en-tête ──
@@ -266,6 +268,9 @@ function startSpaceRealtime() {
   _spCh.subscribe();
 }
 
+// Services dont on peut signaler une coupure à l'opérateur
+function coupable(k) { return k === "orange_internet" || k === "orange_fixe" || k === "mtn_internet"; }
+
 // ── Affichage d'un espace ──
 function ui(k) { return UI[k] = UI[k] || { tab: "lignes", q: "", soc: "ALL", limit: 200, cmpTab: "new" }; }
 function renderSpace() {
@@ -274,7 +279,7 @@ function renderSpace() {
   var sm = ensureMain(), d = DATA[k] || { rows: [] }, u = ui(k), admin = isAdmin();
   var total = d.rows.reduce(function (s, r) { return s + (parseInt(r.montant, 10) || 0); }, 0);
   var socs = {}; d.rows.forEach(function (r) { if (r.societe) socs[r.societe] = 1; });
-  var tabs = [["lignes", "Lignes"]].concat(admin ? [["facture", "Importer une facture"], ["archives", "Archives"]] : []);
+  var tabs = [["lignes", "Lignes"]].concat(admin && coupable(k) ? [["coupures", "Coupures"]] : []).concat(admin ? [["facture", "Importer une facture"], ["archives", "Archives"]] : []);
   sm.innerHTML =
     '<div class="sp-head"><div><div class="sp-title"><span class="sp-dot" style="background:' + OP_COLOR[sp.op] + ';width:10px;height:10px"></span>' + sp.op + " · " + sp.label + "</div>" +
     '<div class="sp-sub">' + (d.loading ? "Chargement…" : d.error ? '<span style="color:var(--red)">Erreur : ' + esc2(d.error) + "</span>" : "Base séparée, mise à jour en direct") + "</div></div>" +
@@ -286,6 +291,7 @@ function renderSpace() {
   if (u.tab === "lignes") renderLines(k);
   else if (u.tab === "facture") renderFacture(k);
   else if (u.tab === "archives") renderArchives(k);
+  else if (u.tab === "coupures") Coupures.afficher(k, document.getElementById("sp-body"));
 }
 
 // Type affiché ; « À préciser » quand la formule ne permet pas de savoir
@@ -317,6 +323,7 @@ function renderLines(k) {
   body.innerHTML =
     '<div class="sp-toolbar"><input type="search" id="sp-q" placeholder="Rechercher un numéro, un nom, une formule…" value="' + esc2(u.q) + '">' +
     (sp.cols.indexOf("societe") >= 0 ? '<select id="sp-soc"><option value="ALL">Toutes les sociétés</option>' + Object.keys(socs).sort().map(function (s) { return "<option" + (u.soc === s ? " selected" : "") + ">" + esc2(s) + "</option>"; }).join("") + "</select>" : "") +
+    (admin && coupable(k) ? '<button class="btn btn-red" id="sp-coup">Signaler une coupure</button>' : "") +
     (admin ? '<button class="btn btn-yellow" id="sp-add">Ajouter une ligne</button><button class="btn btn-dark" id="sp-imp">Importer Excel</button>' : "") +
     '<button class="btn btn-dark" id="sp-exp">Exporter Excel</button></div>' +
     (Object.keys(types).length ? '<div class="sp-types" role="group" aria-label="Type de connexion">' + [["", "Tous les types", { n: d.rows.length, m: d.rows.reduce(function (s, r) { return s + (parseInt(r.montant, 10) || 0); }, 0) }]].concat(Object.keys(types).sort().map(function (t) { return [t, t, types[t]]; })).map(function (t) {
@@ -345,6 +352,7 @@ function renderLines(k) {
   var more = document.getElementById("sp-more"); if (more) more.onclick = function () { u.limit += 500; renderLines(k); };
   document.getElementById("sp-exp").onclick = function () { exportExcel(k, rows); };
   if (admin) {
+    var cb = document.getElementById("sp-coup"); if (cb) cb.onclick = function () { u.tab = "coupures"; renderSpace(); };
     document.getElementById("sp-add").onclick = function () { openEdit(k, null); };
     var fx = document.getElementById("sp-file-xl");
     document.getElementById("sp-imp").onclick = function () { fx.click(); };

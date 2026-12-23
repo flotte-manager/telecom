@@ -321,7 +321,7 @@ async function enterApp(session) {
   }
   STATE.auth = { role: p.data.role, name: p.data.name || session.user.email,
                  company: p.data.role === "admin" ? "" : (p.data.company || ""),
-                 userId: session.user.id, email: session.user.email };
+                 userId: session.user.id, email: session.user.email, droits: p.data.droits || [] };
   STATE.auth.companies = p.data.role === "admin" ? [] :
     [STATE.auth.company].concat(p.data.extra_companies || []).filter(function (c, i, a) { return c && a.indexOf(c) === i; });
   var ok = await cloudLoadAll();
@@ -367,6 +367,8 @@ async function loadRHUsers() {
       return { _uid: u.user_id, name: u.name, company: u.company, extra: u.extra_companies || [], login: u.email,
                createdAt: u.created_at ? new Date(u.created_at).toLocaleDateString("fr-FR") : "" };
     });
+    var dr = await SB.from("flotte_profiles").select("user_id,droits");
+    if (!dr.error) (dr.data || []).forEach(function (x) { var u = STATE.rhUsers.find(function (y) { return y._uid === x.user_id; }); if (u) u.droits = x.droits || []; });
   } catch (e) { console.warn("loadRHUsers", e); }
 }
 
@@ -423,6 +425,7 @@ renderUsers = function () {
       (u.createdAt ? '<span>📅 ' + esc(u.createdAt) + '</span>' : '') +
       '</div></div>' +
       '<button class="btn btn-dark btn-sm" style="flex-shrink:0" title="Sociétés gérées" onclick="editUserCompanies(\'' + u._uid + '\')">🏢</button>' +
+      (u.droits ? '<button class="btn btn-sm ' + (u.droits.indexOf("coupure") >= 0 ? "btn-green" : "btn-dark") + '" style="flex-shrink:0" title="Donner ou retirer le droit de signaler une coupure" aria-pressed="' + (u.droits.indexOf("coupure") >= 0) + '" onclick="basculerDroitCoupure(\'' + u._uid + '\')">Coupures : ' + (u.droits.indexOf("coupure") >= 0 ? "oui" : "non") + "</button>" : "") +
       '<button class="btn btn-dark btn-sm" style="flex-shrink:0" title="Nouveau mot de passe" onclick="resetUserPassword(\'' + u._uid + '\')">🔑</button>' +
       '<button class="btn btn-red btn-sm" style="flex-shrink:0" onclick="deleteUser(\'' + u._uid + '\')">🗑️</button>' +
       '</div>';
