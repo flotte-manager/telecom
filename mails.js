@@ -58,8 +58,9 @@
       '<div class="mail-top"><div class="modal-title">' + (editing ? "Modifier le mail" : "Voici le mail qui va partir") + '</div><button class="btn btn-dark btn-sm" id="mail-x">Fermer</button></div>' +
       '<div class="mail-in">' + row("À", "mail-to", M.to) + (editing || M.cc ? row("Copie", "mail-cc", M.cc) : "") + row("Objet", "mail-subject", M.subject) + (M.pj ? '<div class="mail-row"><span>Joint</span><b>' + h(M.pj.nom) + "</b></div>" : "") +
       (editing ? '<textarea id="mail-body">' + h(M.body) + "</textarea>" : '<div class="mail-txt">' + h(M.body) + "</div>") +
-      (long ? '<div class="mail-warn">Ce message est long : avec « Outlook sur Internet », il est copié et il faut le coller (Ctrl+V).</div>' : "") + "</div>" +
-      '<div class="mail-foot">' + (M.pj || long ? '<button class="btn btn-blue mail-go" id="mail-pj">Ouvrir dans Outlook' + (M.pj ? (M.pj.type === XL ? ", Excel joint" : ", courrier joint") : "") + '</button><button class="btn btn-dark" id="mail-go">Outlook sur Internet</button>' : '<button class="btn btn-blue mail-go" id="mail-go">Ouvrir dans Outlook</button>') +
+      (long ? '<div class="mail-warn">Ce message est long : avec « Outlook sur Internet », il est copié et il faut le coller (Ctrl+V).</div>' : "") +
+      (M.pj ? '<div class="mail-warn">« Outlook sur Internet » ne peut pas joindre le fichier : il est téléchargé et il faut le glisser dans le mail. Pour l\'avoir déjà joint, utilisez le bouton bleu.</div>' : "") + "</div>" +
+      '<div class="mail-foot">' + (M.pj || long ? '<button class="btn btn-blue mail-go" id="mail-pj">Ouvrir dans Outlook' + (M.pj ? (M.pj.type === XL ? ", Excel joint" : ", courrier joint") : "") + '</button><button class="btn btn-dark" id="mail-go">Outlook sur Internet' + (M.pj ? " (sans pièce jointe)" : "") + "</button>" : '<button class="btn btn-blue mail-go" id="mail-go">Ouvrir dans Outlook</button>') +
       '<button class="btn btn-dark" id="mail-edit">' + (editing ? "Voir l'aperçu" : "Modifier") + '</button><button class="btn btn-dark" id="mail-copy">Copier</button></div></div>';
     $("mail-x").onclick = close;
     $("mail-edit").onclick = function () { readFields(); editing = !editing; render(); };
@@ -81,9 +82,11 @@
     var b64 = function (t) { var o = new TextEncoder().encode(t), r = ""; o.forEach(function (c) { r += String.fromCharCode(c); }); return btoa(r); };
     var plis = function (t) { return t.replace(/.{1,76}/g, "$&\r\n"); }, adr = function (t) { return addr(t).split(";").join(", "); };
     var mot = function (t) { return Array.from(t).reduce(function (l, c) { if (l[l.length - 1].length >= 30) l.push(""); l[l.length - 1] += c; return l; }, [""]).map(function (x) { return "=?UTF-8?B?" + b64(x) + "?="; }).join("\r\n "); };
+    // En HTML : le nouvel Outlook perd le texte d'un brouillon .eml en texte simple
+    var html = '<html><body><div style="font-family:Calibri,Arial,sans-serif;font-size:11pt">' + h(M.body).replace(/^ +/gm, function (e) { return e.replace(/ /g, "&nbsp;"); }).replace(/\r?\n/g, "<br>\r\n") + "</div></body></html>";
     var bd = "=_flotte_" + Date.now().toString(36), nom = M.pj ? M.pj.nom.replace(/["\r\n]/g, "") : "";
     return "To: " + adr(M.to) + "\r\n" + (addr(M.cc) ? "Cc: " + adr(M.cc) + "\r\n" : "") + "Subject: " + mot(M.subject) + "\r\nX-Unsent: 1\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=\"" + bd + "\"\r\n\r\n--" + bd +
-      "\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: base64\r\n\r\n" + plis(b64(M.body.replace(/\r?\n/g, "\r\n"))) + "\r\n--" + bd + (!M.pj ? "--\r\n" :
+      "\r\nContent-Type: text/html; charset=utf-8\r\nContent-Transfer-Encoding: base64\r\n\r\n" + plis(b64(html)) + "\r\n--" + bd + (!M.pj ? "--\r\n" :
       "\r\nContent-Type: " + (M.pj.type || "application/pdf") + "; name=\"" + nom + "\"\r\nContent-Transfer-Encoding: base64\r\nContent-Disposition: attachment; filename=\"" + nom + "\"\r\n\r\n" + plis(M.pj.b64) + "\r\n--" + bd + "--\r\n");
   }
   function goPj() {
