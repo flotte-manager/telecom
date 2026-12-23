@@ -464,6 +464,7 @@
     if (missing.length && !confirm("Montant manquant pour : " + missing.join(", ") + ".\nImprimer quand même ?")) return;
     var css = "@page{size:A4 landscape;margin:14mm}body{font-family:Arial,Helvetica,sans-serif;color:#000;margin:0}" +
       ".pg{page-break-after:always}.pg:last-child{page-break-after:auto}" +
+      ".pt-logo{display:block;height:44px;width:auto;margin:0 0 8px}.long .pt-logo{height:32px;margin:0 0 2px}" +
       ".pt-titre{text-align:center;font-weight:700;font-size:16px;margin:4px 0 14px;text-decoration:underline}" +
       ".pt-tbl{width:100%;border-collapse:collapse;font-size:12px}.pt-tbl th,.pt-tbl td{border:1px solid #000;padding:5px 7px;text-align:left}" +
       ".pt-tbl th{background:#d9d9d9;font-weight:700}.pt-tbl td.c{text-align:center}.pt-tbl td.num{text-align:right;white-space:nowrap}" +
@@ -471,7 +472,7 @@
       ".pt-sign{display:flex;justify-content:space-between;margin-top:26px}.pt-sign div{width:40%;border:1px solid #000;height:90px;padding:6px 8px;font-weight:700;font-size:12px;text-align:center}" +
       // Fiche longue : lignes resserrées pour tenir sur une page (la cellule du compte reste entière)
       ".long .pt-titre{margin:0 0 8px}.long .pt-tbl{font-size:11px;line-height:13px}.long .pt-tbl th,.long .pt-tbl td{padding:1.5px 6px}.long .pt-sign{margin-top:12px}.long .pt-sign div{height:72px}";
-    var body = list.map(function (f) { return '<div class="pg' + (f.liste.length + f.rows.length > 18 ? " long" : "") + '">' + ficheHTML(f, md, false) + "</div>"; }).join("");
+    var body = list.map(function (f) { return '<div class="pg' + (f.liste.length + f.rows.length > 18 ? " long" : "") + '"><img class="pt-logo" alt="PORTEO GROUP" src="' + LOGO_DATA + '">' + ficheHTML(f, md, false) + "</div>"; }).join("");
     var w = window.open("", "_blank");
     if (!w) { alert("Autorise les fenêtres pop-up pour imprimer."); return; }
     w.document.write("<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>Points " + esc(labels().MOIS.toLowerCase() + " " + labels().AN) + "</title><style>" + css + "</style></head><body>" + body + "</body></html>");
