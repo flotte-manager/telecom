@@ -126,12 +126,13 @@ var SPACES = {
   courriers:       { op: "Courriers", label: "Courriers", custom: true, render: "renderCourriers" },
   puces:           { op: "Puces", label: "Puces vierges", custom: true, render: "renderPuces" },
   points:          { op: "Points", label: "Points mensuels", custom: true, render: "renderPoints" },
+  licences:        { op: "Licences", label: "Licences Microsoft", custom: true, render: "renderLicences" },
   gva:             { op: "GVA", label: "Canal Box", custom: true, render: "renderCoupures" },
   coupures:        { op: "Coupures", label: "Coupures", custom: true, render: "renderCoupures" },
   orange_gps:      { op: "Orange", label: "SIM GPS", table: "orange_gps", compte: "5.57012.128", parser: "orange", cols: ["compte", "numero", "titulaire", "site", "formule", "montant"], labels: { titulaire: "Véhicule / engin", site: "Site / chantier" } }
 };
-var ORDER = [["MTN", ["mtn_mobile", "mtn_internet"]], ["Orange", ["orange_mobile", "orange_internet", "orange_fixe", "orange_gps"]], ["GVA", ["gva"]], ["Puces", ["puces"]], ["Courriers", ["courriers"]], ["Points", ["points"]], ["Bilan", ["bilan"]], ["Coupures", ["coupures"]]];
-var OP_COLOR = { MTN: "var(--mtn)", Orange: "var(--orange-op)", Points: "var(--blue)", Bilan: "var(--yellow)", Courriers: "var(--green)", Puces: "var(--purple)", Coupures: "var(--red)", GVA: "#0f8b8d" };
+var ORDER = [["MTN", ["mtn_mobile", "mtn_internet"]], ["Orange", ["orange_mobile", "orange_internet", "orange_fixe", "orange_gps"]], ["GVA", ["gva"]], ["Puces", ["puces"]], ["Courriers", ["courriers"]], ["Points", ["points"]], ["Licences", ["licences"]], ["Bilan", ["bilan"]], ["Coupures", ["coupures"]]];
+var OP_COLOR = { MTN: "var(--mtn)", Orange: "var(--orange-op)", Points: "var(--blue)", Bilan: "var(--yellow)", Courriers: "var(--green)", Puces: "var(--purple)", Coupures: "var(--red)", GVA: "#0f8b8d", Licences: "#0f6cbd" };
 var DATA = {};      // key -> {rows, loaded, loading}
 var UI = {};        // key -> {tab, q, soc, limit, cmp, cmpTab}
 var CUR = "mtn_mobile";
