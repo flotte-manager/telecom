@@ -100,7 +100,7 @@ buildNav = function () {
   var isAdmin = STATE.auth && STATE.auth.role === "admin", isRH = STATE.auth && STATE.auth.role === "rh";
   var s = stats();
   var items = [["db", "Base de données"], ["missing", "Incomplets (" + s.missing + ")"]]
-    .concat(isAdmin ? [["add", "Ajouter"], ["rh", "Nouvelle demande"]] : [])
+    .concat(isAdmin ? [["rh", "Nouvelle demande"]] : [])
     .concat(isRH ? [["rh", "Demande RH"]] : [])
     .concat(isAdmin ? [["pending", "Demandes (" + s.pending + ")"], ["sorties", "Sorties"], ["journal", "Journal"], ["facture", "Facture"], ["users", "Utilisateurs RH"], ["settings", "Paramètres"]] : []);
   var c = document.getElementById("nav-tabs");

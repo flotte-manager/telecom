@@ -68,15 +68,15 @@
       b.classList.toggle("on", n > 0);
       ctxRow(bar);
     });
-    // Bouton « + » flottant pour ajouter un numéro (admin, flotte mobile)
+    // Bouton « + » flottant : nouvelle demande (admin, flotte mobile)
     var admin = typeof STATE !== "undefined" && STATE && STATE.auth && STATE.auth.role === "admin";
     var db = document.getElementById("view-db"), main = document.getElementById("main");
     var show = admin && db && db.classList.contains("active") && main && main.style.display !== "none";
     var fab = document.getElementById("m-fab");
     if (show && !fab) {
       fab = document.createElement("button"); fab.id = "m-fab"; fab.type = "button";
-      fab.setAttribute("aria-label", "Ajouter un numéro"); fab.textContent = "+";
-      fab.onclick = function () { showView("add"); window.scrollTo(0, 0); };
+      fab.setAttribute("aria-label", "Nouvelle demande"); fab.textContent = "+";
+      fab.onclick = function () { showView("rh"); window.scrollTo(0, 0); };
       document.body.appendChild(fab);
     } else if (!show && fab) fab.remove();
   }

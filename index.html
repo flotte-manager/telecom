@@ -466,7 +466,6 @@
         <button class="btn btn-blue" onclick="exportExcel()">⬇ Export Excel</button>
         <button class="btn btn-dark" onclick="openPrintModal()" style="color:var(--blue);border-color:var(--blue)44;white-space:nowrap">🖨️ Imprimer fiche</button>
         <button class="btn btn-dark admin-only" onclick="openImportModal()">📂 Import Excel</button>
-        <button class="btn btn-yellow admin-only" onclick="showView('add')">➕ Ajouter</button>
       </div>
       <div class="result-count" id="result-count"></div>
       <div class="tbl-wrap-scroll">
@@ -1919,8 +1918,8 @@ function buildNav() {
   const items = [
     ["db",      "📋 Base de données"],
     ["missing", `⚠️ Incomplets (${s.missing})`],
-    ...(isAdmin ? [["add","➕ Ajouter"]] : []),
     ...(isRH    ? [["rh","📝 Demande RH"]] : []),
+    ...(isAdmin ? [["rh","📝 Nouvelle demande"]] : []),
     ...(isAdmin ? [
       ["pending", `🔔 Demandes (${s.pending})`],
       ["journal", "📒 Journal"],
@@ -5513,7 +5512,7 @@ try { document.getElementById("login-screen").style.display = "flex"; } catch(e)
 </script>
 <div class="app-credit app-credit-main">© 2026 Serge ADON — Tous droits réservés</div>
 <script src="cloud-v3.js?v=16"></script>
-<script src="spaces.js?v=16"></script>
+<script src="spaces.js?v=17"></script>
 <script src="operateur.js?v=3"></script>
 <script src="demandes.js?v=5"></script>
 <script src="mails.js?v=6"></script>
@@ -5529,6 +5528,6 @@ try { document.getElementById("login-screen").style.display = "flex"; } catch(e)
 <script src="fiches.js?v=1"></script>
 <script src="coupures.js?v=3"></script>
 <script src="licences.js?v=1"></script>
-<script src="mobile.js?v=5"></script>
+<script src="mobile.js?v=6"></script>
 </body>
 </html>
