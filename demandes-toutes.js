@@ -28,7 +28,8 @@
     if (/^[\d\s.+-]+$/.test(q) && String(r.msisdn || "").replace(/\D/g, "").indexOf(q.replace(/\D/g, "") || "x") >= 0) return true;
     return q.split(/\s+/).every(function (m) { return t.indexOf(m) >= 0; });
   }
-  function shown() { return dansOnglet().filter(trouve); }
+  function dansEtat(x) { return ETAT === "tout" || (!acces(x) && dejaEnvoye(x.r) === (ETAT === "oui")); }
+  function shown() { return dansOnglet().filter(trouve).filter(dansEtat); }
   function dansOnglet() { return all().filter(function (x) { return FILTRE === "Tous" || onglet(x) === FILTRE; }); }
   // Les demandes d'accès RH ont leur propre onglet, à part des lignes MTN et Orange
   var ACC = "Accès RH";
@@ -64,10 +65,33 @@
       "#dt-filtre button[aria-pressed=true]{outline:2px solid var(--blue);outline-offset:-1px;font-weight:800}" +
       "#view-pending .dt-act{display:flex;gap:8px;flex-wrap:wrap}#view-pending .dt-note{font-size:13px;color:var(--muted);margin-top:8px}" +
       ".dt-gr{display:flex;align-items:center;gap:10px;margin:14px 0 8px;padding:0 14px}.dt-gr button{flex:1;display:flex;justify-content:space-between;border:0;background:none;color:var(--text);font:700 16px var(--font);padding:8px 0;cursor:pointer;text-align:left}.dt-gr i{font:400 13px var(--font);color:var(--muted)}#dt-barre{position:sticky;bottom:10px;z-index:20;display:flex;gap:8px;align-items:center;flex-wrap:wrap;background:var(--card-bg);border:1px solid var(--brd);border-radius:12px;box-shadow:0 8px 26px rgba(0,0,0,.18);padding:10px 14px;margin-top:10px;font-size:14px}#dt-barre b{margin-right:auto}@media(max-width:720px){#dt-barre{bottom:84px}#dt-barre b{flex:1 1 100%}#dt-barre .btn{flex:1 1 auto}}" +
+      ".dt-env{font-size:12px;font-weight:700;padding:4px 10px;border-radius:99px;border:1px solid;white-space:nowrap}.dt-env.oui{color:var(--green)}.dt-env.non{color:var(--orange)}.dt-sep{width:1px;background:var(--brd);margin:0 6px}" +
       "#dt-mails{display:contents}.dt-chk,.dt-gc,#dt-tout{width:20px;height:20px;flex:none;cursor:pointer;accent-color:var(--blue)}.dt-tous{display:flex;align-items:center;gap:10px;font-size:14px;color:var(--text);padding:4px 14px 12px;cursor:pointer}";
     document.head.appendChild(s);
   }
-  function dejaEnvoye(r) { return /envoy[ée]+e? à (MTN|Orange) le/i.test(r.motif || ""); }
+  // Envoi à l'opérateur : écrit dans la note de la demande (« envoyée à MTN le 14/12/2026 »), donc visible sur tous les postes
+  var ENVOI = /envoy[ée]+e? à (MTN|Orange) le (\d{2}\/\d{2}\/\d{4}|même jour)/i, ETAT = "tout";
+  function dejaEnvoye(r) { return ENVOI.test(r.motif || ""); }
+  function dateEnvoi(r) { // « le même jour » renvoie à la dernière date écrite juste avant
+    var m = ENVOI.exec(r.motif || ""); if (!m) return ""; if (/^\d/.test(m[2])) return m[2];
+    return (r.motif.slice(0, m.index).match(/\d{2}\/\d{2}\/\d{4}/g) || [""]).pop();
+  }
+  function etat(x) {
+    if (acces(x)) return ""; var d = dateEnvoi(x.r), oui = dejaEnvoye(x.r);
+    return '<span class="dt-env ' + (oui ? "oui" : "non") + '">' + (oui ? "✓ Envoyée à " + x.op + (d ? " le " + d : "") : "Pas encore envoyée à " + x.op) + "</span>";
+  }
+  async function marquer(l, oui) {
+    var jour = new Date().toLocaleDateString("fr-FR"), autres = [];
+    l.forEach(function (x) {
+      if (acces(x) || dejaEnvoye(x.r) === oui) return;
+      var m = x.r.motif || "";
+      m = oui ? m.replace(/[\s.]+$/, "") + (m.trim() ? ". " : "") + "Envoyée à " + x.op + " le " + jour : m.replace(new RegExp("[\\s,.–-]*" + ENVOI.source, "i"), "");
+      if (x.op === OPERATEUR) x.r.motif = m; else autres.push([x, m]);
+    });
+    try { for (var i = 0; i < autres.length; i++) ok(await table(autres[i][0].op, "requests").update({ motif: autres[i][1] }).eq("uid", rowUid(autres[i][0].r))); }
+    catch (e) { showToast("Non enregistré : " + e.message, "warn"); }
+    saveAll(); if (autres.length) await charger(); renderPending();
+  }
   // Cocher une demande, en cartes ou en tableau
   document.addEventListener("change", function (e) {
     var c = e.target; if (!c.classList || !c.classList.contains("dt-chk")) return;
@@ -98,7 +122,11 @@
     f.innerHTML = ["Tous"].concat(OPS, ACC).map(function (op) {
       return '<button type="button" data-op="' + op + '" aria-pressed="' + (op === FILTRE) + '">' + (op === "Tous" ? "Tous" : badge(op)) + " (" + n(op) + ")</button>";
     }).join("");
-    f.querySelectorAll("button").forEach(function (b) { b.onclick = function () { FILTRE = b.dataset.op; renderPending(); }; });
+    var ici = dansOnglet().filter(trouve).filter(function (x) { return !acces(x); }), oui = ici.filter(function (x) { return dejaEnvoye(x.r); }).length;
+    f.innerHTML += '<span class="dt-sep"></span>' + [["tout", "Toutes"], ["non", "À envoyer (" + (ici.length - oui) + ")"], ["oui", "Déjà envoyées (" + oui + ")"]].map(function (e) {
+      return '<button type="button" data-etat="' + e[0] + '" aria-pressed="' + (e[0] === ETAT) + '">' + e[1] + "</button>"; }).join("");
+    f.querySelectorAll("[data-op]").forEach(function (b) { b.onclick = function () { FILTRE = b.dataset.op; renderPending(); }; });
+    f.querySelectorAll("[data-etat]").forEach(function (b) { b.onclick = function () { ETAT = b.dataset.etat; renderPending(); }; });
     // Un mail par opérateur ; Orange passe aussi par courrier
     var m = $("dt-mails"), vus = shown(), choisis = coches();
     var liste = function (op) { var l = (choisis.length ? choisis : vus.filter(function (x) { return !dejaEnvoye(x.r); })); return l.filter(function (x) { return x.op === op && x.r.action !== "ACCES"; }); };
@@ -137,8 +165,8 @@
       var fields = [["MSISDN", r.msisdn], ["Nom", r.nom], ["Fonction", r.fonction], ["Dotation", dot(r)], ["Société", r.societe], [r.action === "ACCES" ? "E-mail" : "Zone", r.zone], [r.action === "REMPLACEMENT" ? "Nouvelle puce" : "IMSI", r.imsi]].filter(function (f) { return f[1]; });
       return '<div class="req-card ' + (acces(x) ? "Acces" : x.op) + '" data-k="' + esc(x.k) + '"><div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:8px;margin-bottom:8px">' +
         '<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">' + (acces(x) ? "" : '<input type="checkbox" class="dt-chk" aria-label="Choisir cette demande" data-k="' + esc(x.k) + '"' + (SEL.has(x.k) ? " checked" : "") + ">") + badge(onglet(x)) + '<span class="badge" style="color:' + c + ";border:1px solid " + c + '">' + esc(LBL[r.action] || r.action) + "</span>" +
-        '<span style="font-size:12px;color:var(--muted)">' + esc(r.date) + " · " + esc(r.rh_name) + (r.rh_company ? " (" + esc(r.rh_company) + ")" : "") + "</span></div>" +
-        '<div class="dt-act">' + (x.op === "Orange" && Courriers.type(r) ? '<button class="btn btn-yellow btn-sm" data-a="lettre">Faire le courrier</button>' : "") + (peutDot(r) ? '<button class="btn btn-dark btn-sm" data-a="dot">Dotation</button>' : "") +
+        '<span style="font-size:12px;color:var(--muted)">' + esc(r.date) + " · " + esc(r.rh_name) + (r.rh_company ? " (" + esc(r.rh_company) + ")" : "") + "</span>" + etat(x) + "</div>" +
+        '<div class="dt-act">' + (acces(x) ? "" : '<button class="btn btn-dark btn-sm" data-a="' + (dejaEnvoye(r) ? "pasenvoi" : "envoi") + '">' + (dejaEnvoye(r) ? "Pas envoyée" : "Marquer envoyée") + "</button>") + (x.op === "Orange" && Courriers.type(r) ? '<button class="btn btn-yellow btn-sm" data-a="lettre">Faire le courrier</button>' : "") + (peutDot(r) ? '<button class="btn btn-dark btn-sm" data-a="dot">Dotation</button>' : "") +
         (r.action === "REMPLACEMENT" ? Puces.boutons(x) : '<button class="btn btn-green btn-sm" data-a="ok">' + (r.action === "ACCES" ? "Créer le compte" : att ? "Forcer l'approbation" : "Approuver") + "</button>") + (acces(x) ? "" : '<button class="btn btn-dark btn-sm" data-a="fiche">Aperçu / Imprimer</button>') + '<button class="btn btn-red btn-sm" data-a="non">' + (r.action === "REMPLACEMENT" ? "Annuler" : "Rejeter") + '</button></div></div>' +
         '<div class="req-fields"' + (acces(x) ? "" : ' data-ouvrir="1" style="cursor:pointer" title="' + (x.op === "Orange" && Courriers.type(r) ? "Ouvrir le courrier Orange prérempli" : "Ouvrir la fiche de la demande") + '"') + ">" + fields.map(function (f) { return '<div class="req-field"><div class="req-field-lbl">' + f[0] + '</div><div class="req-field-val">' + esc(f[1]) + "</div></div>"; }).join("") + "</div>" +
         (r.motif ? '<div class="dt-note">' + esc(r.motif) + "</div>" : "") +
@@ -149,7 +177,7 @@
       return '<div class="dt-gr">' + (g[0] === "ACCES" ? "" : '<input type="checkbox" class="dt-gc" data-g="' + g[0] + '" aria-label="Choisir : ' + g[1] + '">') + '<button type="button" data-plier="' + g[0] + '" aria-expanded="' + !PLIE[g[0]] + '">' + g[1] + " (" + t.length + ")<i>" + (PLIE[g[0]] ? "Afficher" : "Masquer") + "</i></button></div>" + (PLIE[g[0]] ? "" : t.map(carte).join(""));
     }).join("") + (l.length ? '<div id="dt-barre"></div>' : "") || '<div class="empty"><div class="empty-icon">' + (CHERCHE.trim() ? "🔍" : "✅") + "</div>" + (CHERCHE.trim() ? "Aucune demande trouvée pour « " + esc(CHERCHE.trim()) + " »" : "Aucune demande en attente") + (FILTRE === "Tous" ? "" : FILTRE === ACC ? " d'accès RH" : " chez " + FILTRE) + "</div>";
     $("pending-list").querySelectorAll("[data-a]").forEach(function (b) {
-      b.onclick = function () { var k = b.closest(".req-card").dataset.k; ({ ok: approuver, non: rejeter, dot: dotation, lettre: lettre, fiche: fiche })[b.dataset.a](k); };
+      b.onclick = function () { var k = b.closest(".req-card").dataset.k; ({ ok: approuver, non: rejeter, dot: dotation, lettre: lettre, fiche: fiche, envoi: function (k) { marquer([get(k)], true); }, pasenvoi: function (k) { marquer([get(k)], false); } })[b.dataset.a](k); };
     });
     // Ouvrir une demande : Orange → courrier prérempli ; sinon → fiche de la demande
     $("pending-list").querySelectorAll("[data-ouvrir]").forEach(function (z) {
@@ -171,7 +199,7 @@
     var tb = $("pending-table-body"); if (!tb) return;
     tb.innerHTML = shown().map(function (x) {
       var r = x.r;
-      return '<tr><td style="text-align:center">' + (acces(x) ? '<button class="btn btn-green btn-sm" data-acces="' + esc(x.k) + '">Créer le compte</button>' : '<input type="checkbox" class="pending-chk dt-chk" data-k="' + esc(x.k) + '"' + (SEL.has(x.k) ? " checked" : "") + '>') + '</td><td>' + badge(onglet(x)) + "</td><td>" + esc(LBL[r.action] || r.action) +
+      return '<tr><td style="text-align:center">' + (acces(x) ? '<button class="btn btn-green btn-sm" data-acces="' + esc(x.k) + '">Créer le compte</button>' : '<input type="checkbox" class="pending-chk dt-chk" data-k="' + esc(x.k) + '"' + (SEL.has(x.k) ? " checked" : "") + '>') + '</td><td>' + badge(onglet(x)) + "</td><td>" + esc(LBL[r.action] || r.action) + (etat(x) ? "<br>" + etat(x) : "") +
         '</td><td class="mono">' + esc(r.msisdn) + '</td><td style="font-weight:600">' + (esc(r.nom) || "—") + "</td><td>" + (esc(r.fonction) || "—") + "</td><td>" + (dot(r) || "—") +
         (peutDot(r) ? ' <button class="dot-edit-sm" title="Modifier la dotation">✏️</button>' : "") + "</td><td>" + (esc(r.societe) || "—") + "</td><td>" + (esc(r.zone) || "—") +
         '</td><td style="max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="' + esc(r.motif) + '">' + (esc(r.motif) || "—") + "</td><td>" + esc(r.date) + "</td><td>" + (esc(r.rh_name) || "—") + "</td></tr>";
@@ -240,6 +268,12 @@
     if (!l.length) { showToast("Aucune demande à envoyer", "warn"); return; }
     if (l.some(function (x) { return x.op !== l[0].op; })) { showToast("Un mail par opérateur : choisissez MTN ou Orange", "warn"); return; }
     buildAndShowPendingEmail(l.map(function (x) { return x.r; }), l[0].op);
+    // Une fois Outlook ouvert : noter l'envoi sur chaque demande
+    var ks = l.map(function (x) { return x.k; }), op = l[0].op;
+    window.apercuMail.envoi(function () {
+      var k = ks.map(get).filter(function (x) { return x && !dejaEnvoye(x.r); });
+      if (k.length && confirm("Le mail est ouvert dans Outlook.\n\nNoter " + (k.length > 1 ? "ces " + k.length + " demandes comme envoyées" : "cette demande comme envoyée") + " à " + op + " aujourd'hui ?")) marquer(k, true);
+    });
   }
   // Les demandes cochées le restent quand on fait une autre recherche
   function coches() { return dansOnglet().filter(function (x) { return SEL.has(x.k); }); }

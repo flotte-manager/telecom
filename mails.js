@@ -94,7 +94,7 @@
     if (!addr(M.to)) { showToast("Ajoutez un destinataire", "warn"); editing = true; render(); return; }
     var a = document.createElement("a"), u = URL.createObjectURL(new Blob([eml()], { type: "message/rfc822" }));
     a.href = u; a.download = (M.pj ? M.pj.nom.replace(/\.(pdf|xlsx)$/i, "") : M.subject.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^\w .-]+/g, " ").replace(/\s+/g, " ").trim()) + ".eml"; document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(u); }, 60000);
-    if (M.parti) M.parti(); close(); showToast("Ouvrez le fichier téléchargé : Outlook s'ouvre, il reste à cliquer sur Envoyer");
+    var fait = M.envoi; if (M.parti) M.parti(); close(); if (fait) setTimeout(fait, 600); showToast("Ouvrez le fichier téléchargé : Outlook s'ouvre, il reste à cliquer sur Envoyer");
   }
   function go() {
     readFields();
@@ -105,6 +105,7 @@
     var url = link(!long), w = window.open(url, "_blank");
     if (w) { try { w.opener = null; } catch (e) {} close(); }
     else window.location.href = url;      // fenêtre bloquée par le navigateur
+    if (w && M.envoi) setTimeout(M.envoi, 600);
   }
   function close() { var b = $("mail-modal"); if (b) b.classList.remove("open"); }
 
@@ -124,6 +125,9 @@
     }
     render(); b.classList.add("open");
   };
+
+  // À faire une fois le mail ouvert dans Outlook (oublié au mail suivant)
+  window.apercuMail.envoi = function (f) { M.envoi = f; };
 
   // ── Demandes d'intégration / de réintégration ──
   function tel(n) { n = String(n || ""); return /^\d{10}$/.test(n) ? n.replace(/(\d\d)(?=\d)/g, "$1 ") : n; }
