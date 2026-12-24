@@ -663,7 +663,7 @@
       v = page.getViewport({ scale: 2340 / Math.max(v.width, v.height) });
       var c = document.createElement("canvas"); c.width = Math.round(v.width); c.height = Math.round(v.height);
       await page.render({ canvasContext: c.getContext("2d"), viewport: v, intent: "print" }).promise;
-      return { src: c.toDataURL("image/jpeg", .92) };
+      return { src: c.toDataURL("image/jpeg", .92), w: c.width, h: c.height };
     } finally { pdf.destroy(); }
   }
   async function printFiches(list) {
@@ -675,43 +675,73 @@
     var avis = (missing.length ? "Montant manquant pour : " + missing.join(", ") + ".\n\n" : "") +
       (sans.length ? "Facture PDF absente, sa première page ne sera pas imprimée :\n- " + sans.join("\n- ") + "\nPour l'avoir, dépose à nouveau la facture dans ce mois.\n\n" : "");
     if (avis && !confirm(avis + "Imprimer quand même ?")) return;
-    var css = "@page{size:A4 landscape;margin:14mm}@page facture{size:A4 portrait;margin:6mm}" +
-      ".fac{page:facture;page-break-after:always;text-align:center}.fac:last-child{page-break-after:auto}.fac img{display:block;margin:0 auto;max-width:100%;max-height:283mm}" +
-      "body{font-family:Arial,Helvetica,sans-serif;color:#000;margin:0}" +
-      ".pg{page-break-after:always}.pg:last-child{page-break-after:auto}" +
-      ".pt-logo{display:block;height:44px;width:auto;margin:0 0 8px}.long .pt-logo{height:32px;margin:0 0 2px}" +
-      ".pt-titre{text-align:center;font-weight:700;font-size:16px;margin:4px 0 14px;text-decoration:underline}" +
-      ".pt-tbl{width:100%;border-collapse:collapse;font-size:12px}.pt-tbl th,.pt-tbl td{border:1px solid #000;padding:5px 7px;text-align:left}" +
-      ".pt-tbl th{background:#d9d9d9;font-weight:700}.pt-tbl td.c{text-align:center}.pt-tbl td.num{text-align:right;white-space:nowrap}" +
-      ".pt-total td{font-weight:700;background:#f2f2f2}.pt-total td.num{font-size:13px}" +
-      ".pt-sign{display:flex;justify-content:space-between;margin-top:26px}.pt-sign div{width:40%;border:1px solid #000;height:90px;padding:6px 8px;font-weight:700;font-size:12px;text-align:center}" +
-      // Fiche longue : lignes resserrées pour tenir sur une page (la cellule du compte reste entière)
-      ".long .pt-titre{margin:0 0 8px}.long .pt-tbl{font-size:11px;line-height:13px}.long .pt-tbl th,.long .pt-tbl td{padding:1.5px 6px}.long .pt-sign{margin-top:12px}.long .pt-sign div{height:72px}";
     var w = window.open("", "_blank");
     if (!w) { alert("Autorise les fenêtres pop-up pour imprimer."); return; }
     var n = facs.reduce(function (t, l) { return t + l.filter(function (x) { return x.p || x.local; }).length; }, 0);
-    if (n) { w.document.write('<!DOCTYPE html><meta charset="utf-8"><title>Points</title><p style="font:18px Arial;padding:40px">Préparation des fiches et de ' + (n > 1 ? "leurs " + n + " factures" : "la facture") + "…</p>"); w.document.close(); }
-    // Chaque fiche, suivie de la première page de ses factures
-    var body = "", rates = [];
-    for (var i = 0; i < list.length; i++) {
-      var f = list[i];
-      body += '<div class="pg' + (f.liste.length + f.rows.length > 18 ? " long" : "") + '"><img class="pt-logo" alt="PORTEO GROUP" src="' + LOGO_DATA + '">' + ficheHTML(f, md, false) + "</div>";
-      for (var j = 0; j < facs[i].length; j++) {
-        var x = facs[i][j]; if (!x.p && !x.local) continue;
-        try { var im = await premierePage(x); body += '<div class="fac"><img alt="Facture ' + esc(x.compte) + '" src="' + im.src + '"></div>'; }
-        catch (e) { console.warn("points facture", x.compte, e); rates.push(x.compte); }
-        if (w.closed) return;
+    w.document.write('<!DOCTYPE html><meta charset="utf-8"><title>Points</title><p style="font:18px Arial;padding:40px">Préparation des fiches et de ' + (n > 1 ? "leurs " + n + " factures" : "la facture") + "…</p>"); w.document.close();
+    // Un vrai PDF : chaque fiche en paysage, suivie de la première page de ses factures en portrait
+    var rates = [], doc;
+    try {
+      await outilsPdf();
+      doc = new window.jspdf.jsPDF({ orientation: "landscape", unit: "mm", format: "a4", compress: true });
+      for (var i = 0; i < list.length; i++) {
+        if (i) doc.addPage("a4", "landscape");
+        fichePdf(doc, list[i], md);
+        for (var j = 0; j < facs[i].length; j++) {
+          var x = facs[i][j]; if (!x.p && !x.local) continue;
+          try {
+            var im = await premierePage(x), k = Math.min(198 / im.w, 285 / im.h);
+            doc.addPage("a4", "portrait");
+            doc.addImage(im.src, "JPEG", (210 - im.w * k) / 2, 6, im.w * k, im.h * k, undefined, "FAST");
+          } catch (e) { console.warn("points facture", x.compte, e); rates.push(x.compte); }
+          if (w.closed) return;
+        }
       }
+    } catch (e) { console.warn("points pdf", e); w.close(); alert("PDF non préparé : " + (e.message || e) + ".\nVérifie la connexion, puis réessaie."); return; }
+    doc.setProperties({ title: "Points " + labels().MOIS.toLowerCase() + " " + labels().AN });
+    doc.autoPrint();
+    if (rates.length) alert("Première page non récupérée pour : compte " + rates.join(", compte ") + ".\nVérifie la connexion, puis relance l'impression.");
+    var url = URL.createObjectURL(doc.output("blob")); setTimeout(function () { URL.revokeObjectURL(url); }, 600000);
+    w.location.href = url;
+  }
+
+  var PDF = null;
+  function outilsPdf() {
+    function charger(u) { return new Promise(function (ok, non) { var e = document.createElement("script"); e.src = CDN + u; e.onload = ok; e.onerror = function () { non(new Error("outil d'impression non chargé")); }; document.head.appendChild(e); }); }
+    if (!PDF) { PDF = charger("jspdf@2.5.2/dist/jspdf.umd.min.js").then(function () { return charger("jspdf-autotable@3.8.4/dist/jspdf.plugin.autotable.min.js"); }); PDF.catch(function () { PDF = null; }); }
+    return PDF;
+  }
+  // Dessine une fiche sur la page courante (A4 paysage) ; les lignes se resserrent pour tenir sur une seule page
+  function fichePdf(doc, f, md) {
+    var boite = document.createElement("div"); boite.innerHTML = ficheHTML(f, md, false);
+    var table = boite.querySelector("table"), titre = boite.querySelector(".pt-titre").textContent;
+    var texte = function (td) { var d = document.createElement("div"); return td.innerHTML.split(/<br>|<\/div>/).map(function (h) { d.innerHTML = h; return d.textContent.trim(); }); };
+    function dessiner(d, taille) {
+      d.addImage(LOGO_DATA, "PNG", 14, 10, 38, 38 * 76 / 293);
+      d.setFont("helvetica", "bold"); d.setFontSize(13); d.setTextColor(0);
+      var l = d.splitTextToSize(titre, 265), y = 27; d.text(l, 148.5, y, { align: "center" });
+      l.forEach(function (t, i) { var g = d.getTextWidth(t), yy = y + 1 + i * 5.3; d.setLineWidth(.3); d.line(148.5 - g / 2, yy, 148.5 + g / 2, yy); });
+      d.autoTable({
+        html: table, startY: y + 5 + (l.length - 1) * 5.3, margin: { left: 14, right: 14, bottom: 5 }, theme: "grid",
+        styles: { font: "helvetica", fontSize: taille, cellPadding: { vertical: taille > 8.5 ? 1.5 : .45, horizontal: 1.8 }, textColor: 0, lineColor: 0, lineWidth: .2, valign: "middle", fillColor: false },
+        headStyles: { fillColor: [217, 217, 217], textColor: 0, fontStyle: "bold" }, columnStyles: { 0: { cellWidth: 10 } }, rowPageBreak: "avoid",
+        didParseCell: function (c) {
+          var td = c.cell.raw; if (c.section !== "body" || !td || !td.classList) return;
+          c.cell.text = texte(td); if (c.cell.text.length > 1) c.cell.text[c.cell.text.length - 1] = "Total : " + c.cell.text[c.cell.text.length - 1];
+          if (td.classList.contains("c") || td.style.textAlign === "center") c.cell.styles.halign = "center";
+          if (td.classList.contains("num")) { if (td.style.textAlign !== "center") c.cell.styles.halign = "right"; c.cell.styles.minCellWidth = 30; }
+          if (td.style.fontWeight === "700") c.cell.styles.fontStyle = "bold";
+          if (td.parentNode.className === "pt-total") { c.cell.styles.fontStyle = "bold"; c.cell.styles.fillColor = [242, 242, 242]; }
+        }
+      });
+      return d.lastAutoTable.finalY;
     }
-    w.document.open();
-    w.document.write("<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>Points " + esc(labels().MOIS.toLowerCase() + " " + labels().AN) + "</title><style>" + css + "</style></head><body>" + body + "</body></html>");
-    w.document.close();
-    await Promise.all(Array.from(w.document.images).map(function (m) { return m.decode ? m.decode().catch(function () {}) : null; }));
-    setTimeout(function () {
-      if (w.closed) return; w.focus();
-      if (rates.length) w.alert("Première page non récupérée pour : compte " + rates.join(", compte ") + ".\nVérifie la connexion, puis relance l'impression.");
-      w.print();
-    }, 300);
+    // Essai à blanc : la plus grande taille qui laisse la place des deux cadres de signature
+    var taille = 9.5;
+    for (; taille > 5; taille -= .5) { var e = new window.jspdf.jsPDF({ orientation: "landscape", unit: "mm", format: "a4" }); if (dessiner(e, taille) <= 172 && e.getNumberOfPages() === 1) break; }
+    var y = dessiner(doc, taille) + 6;
+    doc.setFont("helvetica", "bold"); doc.setFontSize(10); doc.setLineWidth(.3); doc.setDrawColor(0);
+    [[14, "DIRECTION INFORMATIQUE"], [175.4, "VALIDATION BUDGET"]].forEach(function (c) { doc.rect(c[0], y, 107.6, 25); doc.text(c[1], c[0] + 53.8, y + 5, { align: "center" }); });
   }
 
   window.renderPoints = function (root) { ROOT = root; render(); synchro(); lireFormules(); };
