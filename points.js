@@ -35,6 +35,19 @@
       if (m) r.periode = m[1] + "/" + m[2].slice(-4) + " au " + m[2];
       m = t.match(/\((\d[\d ]*) lignes\)/);
       if (m) r.lignes = toInt(m[1]);
+    } else if (/CANAL\s*\+\s*TELECOM|gva\.africa/i.test(t)) {
+      // GVA / Canal+ Telecom : « NCC » du client (pas celui du vendeur), « PERIODE : SEPTEMBRE 2026 »
+      r.operateur = "GVA";
+      var vendeur = ((t.match(/Facture de vente N\S*\s*(\d{7} ?[A-Z])/i) || [])[1] || "1631165Y").replace(/ /g, "").toUpperCase(), re = /NCC\s*:\s*(\d{7} ?[A-Z])\b/gi;
+      while ((m = re.exec(t))) { var ncc = m[1].replace(/ /g, "").toUpperCase(); if (ncc !== vendeur) r.compte = ncc; }
+      var lu = function (nom) { var x = t.match(new RegExp(nom + "\\s*:?\\s*(\\d[\\d ]*\\d)", "i")); return x ? toInt(x[1]) : null; };
+      var ht = lu("TOTAL HT"), tva = lu("TOTAL HT[\\s\\S]{0,60}?TVA"), l = [lu("TOTAL TTC"), lu("TOTAL A PAYER")].filter(function (x) { return x; });
+      if (ht && tva) l.push(ht + tva);
+      // Le montant retenu est celui que deux endroits de la facture confirment
+      var sur = l.filter(function (x, i) { return l.indexOf(x) !== i; })[0];
+      r.ttc = sur || l[0] || null; r.sur = !!sur;
+      m = t.match(/P[ÉE]RIODE\s*:\s*([A-ZÀ-Ü]{3,9})\s+(20\d\d)/i);
+      if (m) r.periode = m[1].toUpperCase() + " " + m[2];
     } else {
       // Autre fournisseur (Canal…) : on tente les libellés courants.
       r.operateur = /canal/i.test(t) ? "Canal" : "Autre";
@@ -242,7 +255,9 @@
   // La facture du mois est rangée sous le n° de compte ; chaque autre mois sous « compte#identifiant ».
   function autres(c, md) { c = normC(c); return c ? Object.keys(md.factures).filter(function (k) { return k.indexOf(c + "#") === 0; }).sort(function (a, b) { return moisDe(md.factures[a]) < moisDe(md.factures[b]) ? -1 : 1; }) : []; }
   function compteDe(k) { return k.split("#")[0]; }
-  function moisDe(x) { if (x && x.mois) return x.mois; var m = /(\d\d)\/(\d{4})\s*$/.exec((x && x.periode) || ""); return m ? m[2] + "-" + m[1] : ""; }
+  function moisDe(x) { if (x && x.mois) return x.mois; var p = (x && x.periode) || "", m = /(\d\d)\/(\d{4})\s*$/.exec(p); if (m) return m[2] + "-" + m[1];
+    m = /^(\S+) (\d{4})$/.exec(p); var i = m ? MOIS.map(plat).indexOf(plat(m[1])) : -1; return i < 0 ? "" : m[2] + "-" + String(i + 1).padStart(2, "0"); }
+  function plat(t) { return t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase(); }
   function moisAvant(m) { var y = +m.slice(0, 4), n = +m.slice(5) - 1; if (!n) { n = 12; y--; } return y + "-" + String(n).padStart(2, "0"); }
   function nomMois(m) { return m ? MOIS[+m.slice(5) - 1].toLowerCase() + " " + m.slice(0, 4) : "mois à préciser"; }
   // Mois de la facture principale : lu dessus, sinon celui annoncé par le titre de la fiche
@@ -314,6 +329,43 @@
     for (var i = 0; i + 5 < n.length; i++) if (n.slice(i, i + 6).every(function (x) { return num.test(x); }) && toInt(n[i + 5]) === ttc) return toInt(n[i]);
     return null;
   }
+  // ── Factures scannées : reconnaissance du texte, dans le navigateur (la facture n'est envoyée nulle part) ──
+  var CDN = "https://cdn.jsdelivr.net/npm/", OCR = null;
+  function ocr() {
+    if (!OCR) {
+      OCR = new Promise(function (ok, non) {
+        if (window.Tesseract) return ok();
+        var e = document.createElement("script"); e.src = CDN + "tesseract.js@5.1.1/dist/tesseract.min.js"; e.onload = ok; e.onerror = function () { non(new Error("lecteur de scans non chargé, vérifie la connexion")); };
+        document.head.appendChild(e);
+      }).then(function () { return Tesseract.createWorker("fra", 1, { workerPath: CDN + "tesseract.js@5.1.1/dist/worker.min.js", corePath: CDN + "tesseract.js-core@5.1.1", langPath: CDN + "@tesseract.js-data/fra@1.0.0/4.0.0_best_int" }); });
+      OCR.catch(function () { OCR = null; });
+    }
+    return OCR;
+  }
+  // Efface les traits de tableau et les cachets de couleur, qui empêchent de lire les montants
+  function nettoyer(c) {
+    var g = c.getContext("2d"), w = c.width, h = c.height, im = g.getImageData(0, 0, w, h), D = im.data, noir = new Uint8Array(w * h), trait = new Uint8Array(w * h), L = 70, x, y, i, s, q;
+    for (i = 0; i < w * h; i++) { var a = Math.max(D[4 * i], D[4 * i + 1], D[4 * i + 2]); noir[i] = a < 150 && a - Math.min(D[4 * i], D[4 * i + 1], D[4 * i + 2]) < 70 ? 1 : 0; }
+    for (y = 0; y < h; y++) for (x = 0, s = -1; x <= w; x++) { if (x < w && noir[y * w + x]) { if (s < 0) s = x; } else if (s >= 0) { if (x - s >= L) for (q = s; q < x; q++) trait[y * w + q] = 1; s = -1; } }
+    for (x = 0; x < w; x++) for (y = 0, s = -1; y <= h; y++) { if (y < h && noir[y * w + x]) { if (s < 0) s = y; } else if (s >= 0) { if (y - s >= L) for (q = s; q < y; q++) trait[q * w + x] = 1; s = -1; } }
+    for (y = 0; y < h; y++) for (x = 0; x < w; x++) {
+      i = y * w + x; var e = trait[i], R = D[4 * i], V = D[4 * i + 1], B = D[4 * i + 2];
+      for (q = -2; q <= 2 && !e; q++) if ((y + q >= 0 && y + q < h && trait[(y + q) * w + x]) || (x + q >= 0 && x + q < w && trait[y * w + x + q])) e = 1;
+      D[4 * i] = D[4 * i + 1] = D[4 * i + 2] = e || Math.max(R, V, B) - Math.min(R, V, B) >= 70 ? 255 : Math.round((R + V + B) / 3);
+    }
+    g.putImageData(im, 0, 0);
+  }
+  async function lireScan(pdf) {
+    var w = await ocr(), t = "";
+    for (var p = 1; p <= Math.min(2, pdf.numPages); p++) {
+      var page = await pdf.getPage(p), v = page.getViewport({ scale: 1 }); v = page.getViewport({ scale: 2340 / Math.max(v.width, v.height) });
+      var c = document.createElement("canvas"); c.width = Math.round(v.width); c.height = Math.round(v.height);
+      await page.render({ canvasContext: c.getContext("2d", { willReadFrequently: true }), viewport: v }).promise;
+      nettoyer(c); t += (await w.recognize(c)).data.text + "\n";
+      var r = parseInvoice(t); if (r.compte && r.ttc != null) break;
+    }
+    return t;
+  }
   async function readPdf(file) {
     pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
     var pdf = await pdfjsLib.getDocument({ data: await file.arrayBuffer() }).promise, t = "";
@@ -321,8 +373,10 @@
       var c = await (await pdf.getPage(p)).getTextContent();
       t += c.items.map(function (i) { return i.str; }).join(" ") + "\n";
     }
-    var r = parseInvoice(t);
-    if (r.operateur === "MTN" && r.ttc) for (p = 2; p <= Math.min(120, pdf.numPages) && !r.lignes; p++) {
+    var scan = t.replace(/\s/g, "").length < 40;   // photo ou photocopie : aucun texte dans le PDF
+    if (scan) t = await lireScan(pdf);
+    var r = parseInvoice(t); r.scan = scan;
+    if (!scan && r.operateur === "MTN" && r.ttc) for (p = 2; p <= Math.min(120, pdf.numPages) && !r.lignes; p++) {
       r.lignes = lignesMtn((await (await pdf.getPage(p)).getTextContent()).items.map(function (i) { return i.str; }), r.ttc);
     }
     return r;
@@ -339,7 +393,7 @@
         var r = await readPdf(file); r.nom = file.name;
         try { r.h = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", await file.arrayBuffer()))).slice(0, 12).map(function (x) { return x.toString(16).padStart(2, "0"); }).join(""); } catch (e) { r.h = ""; }
         Object.assign(res, r); res.encours = false;
-        if (!r.compte || r.ttc == null) res.err = "Compte ou montant introuvable : saisis le montant à la main sur la fiche";
+        if (!r.compte || r.ttc == null) res.err = "Compte ou montant introuvable : sur la fiche, utilise « + Mois à régulariser » ou saisis le montant";
         else {
           // Le PDF est gardé en ligne avec le montant ; une nouvelle version remplace l'ancienne
           var cle = normC(r.compte), chemin = mois + "/factures/" + cle.replace(/[^A-Z0-9.]/g, "") + "_" + Date.now() + ".pdf", up;
@@ -347,12 +401,19 @@
           if (up.error) { chemin = ""; res.note = "montant gardé, PDF non enregistré en ligne"; console.warn("points facture", up.error); }
           var md = get("points_m_" + mois, null) || { factures: {}, manuel: {} }, compte = cle;
           cle = placeFacture(compte, r, md);
+          // La facture du mois du point prend la place principale, même déposée après celles des mois en retard
+          if (cle !== compte && !md.factures[cle] && moisDe(r) === moisBase(ficheDuCompte(compte), null) && moisDe(md.factures[compte]) && moisDe(md.factures[compte]) !== moisDe(r)) {
+            md.factures[cle] = md.factures[compte]; delete md.factures[compte];
+            if (RECENTS[mois + ":" + compte]) RECENTS[mois + ":" + cle] = RECENTS[mois + ":" + compte];
+            cle = compte;
+          }
           var avant = md.factures[cle];
           RECENTS[mois + ":" + cle] = file; // sert à l'impression si l'envoi en ligne a échoué
           md.factures[cle] = { ttc: r.ttc, periode: r.periode, nom: file.name, operateur: r.operateur, lignes: r.lignes, h: r.h, p: chemin || (avant && avant.p) || "" };
           if (avant && avant.mois) md.factures[cle].mois = avant.mois;
           if (cle !== compte && !moisDe(md.factures[cle])) md.factures[cle].mois = moisSuivant(compte, md);
-          if (cle !== compte) res.plus = "mois ajouté : " + nomMois(moisDe(md.factures[cle])) + (moisDe(r) ? "" : " (à vérifier sur la fiche)");
+          if (r.scan) res.note = (res.note ? res.note + " · " : "") + (r.sur ? "" : "scan : montant à vérifier");
+          if (cle !== compte || moisDe(r)) res.plus = (cle !== compte ? "mois ajouté : " : "") + nomMois(moisDe(md.factures[cle])) + (moisDe(r) ? "" : " (à vérifier sur la fiche)");
           saveMonth(md, mois);
           if (chemin && avant && avant.p && await file_ok()) espace().remove([avant.p]);
           res.fiche = known[normC(r.compte)] ? known[normC(r.compte)].id : "";
@@ -384,22 +445,23 @@
       // Fiche imprimée : le détail mois par mois, puis le total
       var det = ex.map(function (k) { return { m: moisDe(md.factures[k]), v: md.factures[k].ttc }; }); if (base) det.push({ m: mb, v: base });
       det.sort(function (x, y) { return x.m < y.m ? -1 : 1; });
-      return '<div style="font-size:.85em;font-weight:400">' + det.map(function (d) { return esc(nomMois(d.m)) + " : " + (d.v == null ? "—" : fmt(d.v)); }).join("<br>") + "</div><b>" + esc(fmt(v)) + "</b>";
+      return '<div style="font-size:.85em;font-weight:400">' + det.map(function (d) { return (d.m && d.m < moisBase(f, null) ? "Régularisation " : "") + esc(nomMois(d.m)) + " : " + (d.v == null ? "—" : fmt(d.v)); }).join("<br>") + "</div><b>" + esc(fmt(v)) + "</b>";
     }
     var vus = {}; if (ex.length && base) vus[mb] = 1;
     var courant = (ex.length ? '<div class="pt-mois">' + (fb ? '<input type="month" class="pt-mm" data-k="' + esc(c) + '" value="' + mb + '" aria-label="Mois de la facture">' : "<span>" + esc(nomMois(mb)) + "</span>") : "") +
       '<input class="pt-in" data-f="' + f.id + '" data-i="' + i + '" data-g="' + ids.join(",") + '" value="' + esc(a.src === "manuel" ? base : "") + '" placeholder="' + esc(a.src === "facture" ? fmt(base) : a.src === "double" ? "—" : "à saisir") + '">' +
       (a.src === "facture" ? '<span class="pt-tag ok" title="' + esc(a.f.nom + (a.f.periode ? " · " + a.f.periode : "")) + '">facture</span>' + (a.f.p ? ' <button class="btn btn-dark btn-sm" data-voir="' + esc(a.f.p) + '">Voir</button>' : "") : a.src === "manuel" ? '<span class="pt-tag">saisi</span>' : a.src === "double" ? '<span class="pt-tag" title="Ce compte est déjà sur une autre ligne : sa facture n\'est comptée qu\'une fois">compte déjà compté</span>' : '<span class="pt-tag warn">manquant</span>') +
       (ex.length ? "</div>" : "");
-    return ex.map(function (k) {
+    var lignes = ex.map(function (k) {
         var x = md.factures[k], m = moisDe(x), dbl = vus[m]; vus[m] = 1;
-        return '<div class="pt-mois"><input type="month" class="pt-mm" data-k="' + esc(k) + '" value="' + m + '" aria-label="Mois en retard"><input class="pt-mv" inputmode="numeric" data-k="' + esc(k) + '" value="' + esc(fmt(x.ttc)) + '" placeholder="à saisir" aria-label="Montant de ' + esc(nomMois(m)) + '">' +
+        return { m: m, h: '<div class="pt-mois"><input type="month" class="pt-mm" data-k="' + esc(k) + '" value="' + m + '" aria-label="Mois à régulariser"><input class="pt-mv" inputmode="numeric" data-k="' + esc(k) + '" value="' + esc(fmt(x.ttc)) + '" placeholder="à saisir" aria-label="Montant de ' + esc(nomMois(m)) + '">' +
           (x.nom ? '<span class="pt-tag ok" title="' + esc(x.nom) + '">facture</span>' : x.ttc == null ? '<span class="pt-tag warn">manquant</span>' : '<span class="pt-tag">saisi</span>') +
           (dbl ? '<span class="pt-tag warn">mois en double</span>' : "") + (x.p ? '<button class="btn btn-dark btn-sm" data-voir="' + esc(x.p) + '">Voir</button>' : "") +
-          '<button class="btn btn-dark btn-sm" data-retirer="' + esc(k) + '" aria-label="Retirer ' + esc(nomMois(m)) + '">×</button></div>';
-      }).join("") + courant +
+          '<button class="btn btn-dark btn-sm" data-retirer="' + esc(k) + '" aria-label="Retirer ' + esc(nomMois(m)) + '">×</button></div>' };
+      }).concat({ m: mb, h: courant }).sort(function (x, y) { return x.m < y.m ? -1 : x.m > y.m ? 1 : 0; });
+    return lignes.map(function (x) { return x.h; }).join("") +
       (ex.length ? '<div class="pt-tot">Total : ' + fmt(v) + " F</div>" : "") +
-      (c && a.src !== "double" ? '<div><button class="btn btn-dark btn-sm pt-plus" data-retard="' + esc(c) + '">+ Mois en retard</button></div>' : "");
+      (c && a.src !== "double" ? '<div><button class="btn btn-dark btn-sm pt-plus" data-retard="' + esc(c) + '">+ Mois à régulariser</button></div>' : "");
   }
   function ficheHTML(f, md, editable) {
     var tot = totalOf(f, md), n = 0, ce = editable ? ' contenteditable="true"' : "";
@@ -468,7 +530,7 @@
     }).join("") + "</div>";
     // Choix des fiches à imprimer
     var ch = choisies().length;
-    h += '<div class="pt-choix"><style>.pt-mois{display:flex;gap:6px;align-items:center;justify-content:flex-end;margin-bottom:6px}.pt-mois .pt-mm{width:150px!important}.pt-mm,.pt-mv{font:600 13px var(--font);padding:6px 8px;border:1px solid var(--brd);border-radius:8px;background:var(--s1);color:var(--text)}.pt-mois .pt-mv{width:110px!important;text-align:right}.pt-tot{font-weight:800;margin:6px 0;color:var(--text)}.pt-plus{margin-top:6px}.pt-choix{border:1px solid var(--brd);border-radius:12px;background:var(--card-bg);padding:16px;margin:14px 0}.pt-choix h3{margin:0 0 12px;font-size:16px;color:var(--text)}' +
+    h += '<div class="pt-choix"><style>.pt-mois{display:flex;gap:6px;align-items:center;justify-content:flex-end;margin-bottom:6px}.pt-mois .pt-in{width:110px!important}.pt-mois .pt-mm{width:150px!important}.pt-mm,.pt-mv{font:600 13px var(--font);padding:6px 8px;border:1px solid var(--brd);border-radius:8px;background:var(--s1);color:var(--text)}.pt-mois .pt-mv{width:110px!important;text-align:right}.pt-tot{font-weight:800;margin:6px 0;color:var(--text)}.pt-plus{margin-top:6px}.pt-choix{border:1px solid var(--brd);border-radius:12px;background:var(--card-bg);padding:16px;margin:14px 0}.pt-choix h3{margin:0 0 12px;font-size:16px;color:var(--text)}' +
       '.pt-ch{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:14px}.pt-ch label{display:flex;gap:11px;align-items:flex-start;padding:13px;border:1px solid var(--brd);border-radius:10px;cursor:pointer;color:var(--text);background:var(--s1)}.pt-ch label.on{border-color:var(--blue);box-shadow:inset 0 0 0 1px var(--blue)}' +
       '.pt-ch input{width:22px!important;height:22px!important;min-height:0!important;margin:0;flex:none;accent-color:var(--blue)}.pt-ch b{display:block;font-size:14px}.pt-ch small{display:block;font-size:13px;color:var(--muted);margin-top:3px}.pt-ch small.w{color:var(--orange)}.pt-ch small.s{color:var(--green);font-weight:700}.pt-sg{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px;padding-top:12px;border-top:1px solid var(--brd);color:var(--text);font-size:14px}.pt-sg>b{margin-right:auto}.pt-sc{display:inline-flex;border:1px solid var(--green);border-radius:9px;overflow:hidden}.pt-sc button{border:0;background:none;color:var(--text);font:600 13px var(--font);padding:10px 12px;cursor:pointer}.pt-sc button+button{border-left:1px solid var(--brd);color:var(--red)}.pt-up{cursor:pointer;display:inline-flex;align-items:center}.pt-up:focus-within{outline:2px solid var(--blue);outline-offset:2px}.pt-up input{position:absolute;opacity:0;width:1px!important;height:1px!important;min-height:0!important;pointer-events:none}' +
       '.pt-go{display:flex;gap:8px;flex-wrap:wrap}.pt-go .btn-yellow{padding:13px 22px;font-size:15px}.pt-go .btn[disabled]{opacity:.5;cursor:default}@media(max-width:1000px){.pt-ch{grid-template-columns:1fr 1fr}}@media(max-width:600px){.pt-ch{grid-template-columns:1fr}.pt-go .btn-yellow{flex:1 1 100%}.pt-go .btn-dark{flex:1}}</style>' +
