@@ -120,6 +120,9 @@
 
   /* ── Card ── */
   .card { background: var(--card-bg); border: 1px solid var(--brd); border-radius: 12px; padding: 22px; transition: background .25s; }
+  .fact-carte { cursor: pointer; }
+  .fact-carte:hover, .fact-carte:focus-visible, .fact-carte.active { border-color: var(--fc) !important; box-shadow: 0 0 0 1px var(--fc); outline: none; }
+  .fact-voir { font-size: 11px; font-weight: 700; color: var(--fc); margin-top: 8px; }
   .card-title { font-weight: 800; font-size: 16px; color: var(--yellow); margin-bottom: 16px; }
 
   /* ── Label ── */
@@ -870,21 +873,25 @@
 
           <!-- Résumé -->
           <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:10px;margin-bottom:16px">
-            <div class="card" style="text-align:center;border-color:var(--green)44;padding:14px">
+            <div class="card fact-carte" id="fcarte-new" role="button" tabindex="0" title="Voir les numéros nouveaux" onclick="ouvrirListeFacture('new')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();ouvrirListeFacture('new')}" style="text-align:center;border-color:var(--green)44;padding:14px;--fc:var(--green)">
               <div id="res-new-count"  style="font-size:28px;font-weight:900;color:var(--green)">0</div>
               <div style="font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:1px;margin-top:4px">✅ Nouveaux<br>(dans facture, absents de la base)</div>
+              <div class="fact-voir">Voir la liste ↓</div>
             </div>
-            <div class="card" style="text-align:center;border-color:var(--red)44;padding:14px">
+            <div class="card fact-carte" id="fcarte-del" role="button" tabindex="0" title="Voir les numéros supprimés" onclick="ouvrirListeFacture('del')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();ouvrirListeFacture('del')}" style="text-align:center;border-color:var(--red)44;padding:14px;--fc:var(--red)">
               <div id="res-del-count"  style="font-size:28px;font-weight:900;color:var(--red)">0</div>
               <div style="font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:1px;margin-top:4px">❌ Supprimés<br>(dans la base, absents de facture)</div>
+              <div class="fact-voir">Voir la liste ↓</div>
             </div>
-            <div class="card" style="text-align:center;border-color:var(--orange)44;padding:14px">
+            <div class="card fact-carte" id="fcarte-mod" role="button" tabindex="0" title="Voir les numéros modifiés" onclick="ouvrirListeFacture('mod')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();ouvrirListeFacture('mod')}" style="text-align:center;border-color:var(--orange)44;padding:14px;--fc:var(--orange)">
               <div id="res-mod-count"  style="font-size:28px;font-weight:900;color:var(--orange)">0</div>
               <div style="font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:1px;margin-top:4px">✏️ Modifiés<br>(dotation différente)</div>
+              <div class="fact-voir">Voir la liste ↓</div>
             </div>
-            <div class="card" style="text-align:center;border-color:var(--blue)44;padding:14px">
+            <div class="card fact-carte" id="fcarte-ok" role="button" tabindex="0" title="Voir les numéros identiques" onclick="ouvrirListeFacture('ok')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();ouvrirListeFacture('ok')}" style="text-align:center;border-color:var(--blue)44;padding:14px;--fc:var(--blue)">
               <div id="res-ok-count"   style="font-size:28px;font-weight:900;color:var(--blue)">0</div>
               <div style="font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:1px;margin-top:4px">🔵 Identiques<br>(aucun écart)</div>
+              <div class="fact-voir">Voir la liste ↓</div>
             </div>
           </div>
 
@@ -3545,12 +3552,22 @@ async function syncBaseAvecFacture() {
 }
 
 
+// Clic sur un compteur du résumé : ouvre sa liste et descend jusqu'à elle
+function ouvrirListeFacture(tab) {
+  if (!COMP_RESULT) return;
+  switchFactureTab(tab);
+  const y = document.getElementById("facture-tabs");
+  y.style.scrollMarginTop = "80px";
+  y.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
 function switchFactureTab(tab) {
   FACTURE_TAB = tab;
   const colors = {new:"var(--green)",del:"var(--red)",mod:"var(--orange)",ok:"var(--blue)"};
   ["new","del","mod","ok"].forEach(t => {
     const btn = document.getElementById("ftab-"+t);
     const panel = document.getElementById("facture-panel-"+t);
+    document.getElementById("fcarte-"+t).classList.toggle("active", t === tab);
     if (t === tab) {
       btn.style.color = colors[t]; btn.style.fontWeight = "700";
       btn.style.borderBottom = `2px solid ${colors[t]}`;
