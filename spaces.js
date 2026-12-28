@@ -102,7 +102,7 @@ buildNav = function () {
   var items = [["db", "Base de données"], ["missing", "Incomplets (" + s.missing + ")"]]
     .concat(isAdmin ? [["rh", "Nouvelle demande"]] : [])
     .concat(isRH ? [["rh", "Demande RH"]] : [])
-    .concat(isAdmin ? [["pending", "Demandes (" + s.pending + ")" + (s.suivi || "")], ["sorties", "Sorties"], ["journal", "Journal"], ["facture", "Facture"], ["users", "Utilisateurs RH"], ["settings", "Paramètres"]] : []);
+    .concat(isAdmin ? [["pending", "Demandes " + s.pending + (s.suivi || "")], ["sorties", "Sorties"], ["journal", "Journal"], ["facture", "Facture"], ["users", "Utilisateurs RH"], ["settings", "Paramètres"]] : []);
   var c = document.getElementById("nav-tabs");
   var cur = (c.querySelector(".active") || {}).dataset ? c.querySelector(".active").dataset.view : "db";
   c.innerHTML = items.map(function (it) {

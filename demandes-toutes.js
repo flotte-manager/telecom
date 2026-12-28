@@ -53,11 +53,12 @@
   // Compteur « Demandes (n) » : les deux opérateurs
   var _stats = stats;
   stats = function () { var s = _stats.apply(this, arguments); if (adm()) { var l = all(); s.pending = l.length; s.suivi = repartition(l); } return s; };
-  // « 42 envoyées · 19 à faire » : une demande d'accès RH est à faire, elle ne part pas chez l'opérateur
+  // Deux pastilles à côté du total : envoyées en vert, à faire en orange (le détail au survol). Une demande d'accès RH est à faire, elle ne part pas chez l'opérateur
   function repartition(l) {
     if (!l.length) return "";
     var oui = l.filter(function (x) { return !acces(x) && dejaEnvoye(x.r); }).length;
-    return '<span class="dt-suivi"><b class="oui">' + oui + " envoyée" + (oui > 1 ? "s" : "") + '</b><b class="non">' + (l.length - oui) + " à faire</b></span>";
+    var p = function (c, n, t) { return '<b class="' + c + '" title="' + n + t + '" aria-label="' + n + t + '">' + n + "</b>"; };
+    return '<span class="dt-suivi">' + p("oui", oui, " envoyée" + (oui > 1 ? "s" : "")) + p("non", l.length - oui, " à faire") + "</span>";
   }
   var _us = updateStats;
   updateStats = function () {
@@ -128,14 +129,14 @@
   function entete() {
     barreRecherche();
     var l = all().filter(trouve), n = function (op) { return op === "Tous" ? l.length : l.filter(function (x) { return onglet(x) === op; }).length; };
-    $("pending-title").innerHTML = (CHERCHE.trim() ? l.length + " trouvée" + (l.length > 1 ? "s" : "") + " sur " + all().length : "Demandes en attente (" + l.length + ")") + " " + repartition(l);
+    $("pending-title").innerHTML = (CHERCHE.trim() ? l.length + " trouvée" + (l.length > 1 ? "s" : "") + " sur " + all().length : "Demandes en attente " + l.length) + " " + repartition(l);
     var f = $("dt-filtre");
     if (!f) { f = document.createElement("div"); f.id = "dt-filtre"; var v = $("view-pending"); v.insertBefore(f, v.children[1]); }
     f.innerHTML = ["Tous"].concat(OPS, ACC).map(function (op) {
-      return '<button type="button" data-op="' + op + '" aria-pressed="' + (op === FILTRE) + '">' + (op === "Tous" ? "Tous" : badge(op)) + " (" + n(op) + ")" + (op === "Tous" || op === ACC ? "" : repartition(l.filter(function (x) { return onglet(x) === op; }))) + "</button>";
+      return '<button type="button" data-op="' + op + '" aria-pressed="' + (op === FILTRE) + '">' + (op === "Tous" ? "Tous" : badge(op)) + " " + n(op) + (op === "Tous" || op === ACC ? "" : repartition(l.filter(function (x) { return onglet(x) === op; }))) + "</button>";
     }).join("");
     var ici = dansOnglet().filter(trouve).filter(function (x) { return !acces(x); }), oui = ici.filter(function (x) { return dejaEnvoye(x.r); }).length;
-    f.innerHTML += '<span class="dt-sep"></span>' + [["tout", "Toutes"], ["non", "À envoyer (" + (ici.length - oui) + ")"], ["oui", "Déjà envoyées (" + oui + ")"]].map(function (e) {
+    f.innerHTML += '<span class="dt-sep"></span>' + [["tout", "Toutes"], ["non", 'À envoyer <span class="dt-suivi"><b class="non">' + (ici.length - oui) + "</b></span>"], ["oui", 'Déjà envoyées <span class="dt-suivi"><b class="oui">' + oui + "</b></span>"]].map(function (e) {
       return '<button type="button" data-etat="' + e[0] + '" aria-pressed="' + (e[0] === ETAT) + '">' + e[1] + "</button>"; }).join("");
     f.querySelectorAll("[data-op]").forEach(function (b) { b.onclick = function () { FILTRE = b.dataset.op; renderPending(); }; });
     f.querySelectorAll("[data-etat]").forEach(function (b) { b.onclick = function () { ETAT = b.dataset.etat; renderPending(); }; });
@@ -186,7 +187,7 @@
     };
     $("pending-list").innerHTML = (l.filter(function (x) { return !acces(x); }).length > 1 ? '<label class="dt-tous"><input type="checkbox" id="dt-tout">Tout choisir</label>' : "") + GROUPES.map(function (g) {
       var t = l.filter(function (x) { return genre(x) === g[0]; }); if (!t.length) return "";
-      return '<div class="dt-gr">' + (g[0] === "ACCES" ? "" : '<input type="checkbox" class="dt-gc" data-g="' + g[0] + '" aria-label="Choisir : ' + g[1] + '">') + '<button type="button" data-plier="' + g[0] + '" aria-expanded="' + !PLIE[g[0]] + '">' + "<span>" + g[1] + " (" + t.length + ") " + (g[0] === "ACCES" || ETAT !== "tout" ? "" : repartition(t)) + "</span><i>" + (PLIE[g[0]] ? "Afficher" : "Masquer") + "</i></button></div>" + (PLIE[g[0]] ? "" : t.map(carte).join(""));
+      return '<div class="dt-gr">' + (g[0] === "ACCES" ? "" : '<input type="checkbox" class="dt-gc" data-g="' + g[0] + '" aria-label="Choisir : ' + g[1] + '">') + '<button type="button" data-plier="' + g[0] + '" aria-expanded="' + !PLIE[g[0]] + '">' + "<span>" + g[1] + " " + t.length + " " + (g[0] === "ACCES" || ETAT !== "tout" ? "" : repartition(t)) + "</span><i>" + (PLIE[g[0]] ? "Afficher" : "Masquer") + "</i></button></div>" + (PLIE[g[0]] ? "" : t.map(carte).join(""));
     }).join("") + (l.length ? '<div id="dt-barre"></div>' : "") || '<div class="empty"><div class="empty-icon">' + (CHERCHE.trim() ? "🔍" : "✅") + "</div>" + (CHERCHE.trim() ? "Aucune demande trouvée pour « " + esc(CHERCHE.trim()) + " »" : "Aucune demande en attente") + (FILTRE === "Tous" ? "" : FILTRE === ACC ? " d'accès RH" : " chez " + FILTRE) + "</div>";
     $("pending-list").querySelectorAll("[data-a]").forEach(function (b) {
       b.onclick = function () { var k = b.closest(".req-card").dataset.k; ({ ok: approuver, non: rejeter, dot: dotation, lettre: lettre, fiche: fiche, envoi: function (k) { marquer([get(k)], true); }, pasenvoi: function (k) { marquer([get(k)], false); } })[b.dataset.a](k); };
