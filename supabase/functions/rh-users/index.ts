@@ -1,6 +1,7 @@
-// Gestion des comptes RH — réservé à l'administrateur.
+// Gestion des comptes (RH, cellule de contrôle, consultation) — réservé à l'administrateur.
 // Actions : list | create | delete | set_password
 // mdp_provisoire : l'appli impose un nouveau mot de passe à la prochaine connexion.
+// Un compte administrateur ne se crée pas, ne se supprime pas et ne change pas de mot de passe d'ici.
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 
 const CORS = {
@@ -32,9 +33,23 @@ Deno.serve(async (req) => {
     .from("flotte_profiles").select("role").eq("user_id", who.user.id).single();
   if (!me || me.role !== "admin") return json({ error: "Réservé à l'administrateur" }, 403);
 
+  // Double authentification : si un téléphone est enregistré, le code doit avoir été validé.
+  // Le jeton est déjà vérifié par getUser, on peut lire son contenu.
+  if ((who.user.factors || []).some((f) => f.status === "verified")) {
+    let aal = "";
+    try { aal = JSON.parse(atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))).aal; } catch { /* refusé ci-dessous */ }
+    if (aal !== "aal2") return json({ error: "Code de double authentification requis" }, 403);
+  }
+
   let body: Record<string, unknown> = {};
   try { body = await req.json(); } catch { return json({ error: "Requête invalide" }, 400); }
   const action = String(body.action || "");
+
+  // Le compte visé est-il celui d'un administrateur ?
+  const estAdmin = async (id: string) => {
+    const { data } = await admin.from("flotte_profiles").select("role").eq("user_id", id).maybeSingle();
+    return data?.role === "admin";
+  };
 
   if (action === "list") {
     const { data, error } = await admin
@@ -48,7 +63,8 @@ Deno.serve(async (req) => {
     const password = String(body.password || "");
     const name = String(body.name || "").trim();
     const company = String(body.company || "").trim();
-    const role = body.role === "admin" ? "admin" : body.role === "gps" ? "gps" : "rh";
+    if (body.role === "admin") return json({ error: "Un seul administrateur : ce type de compte ne se crée pas ici" }, 400);
+    const role = body.role === "gps" ? "gps" : body.role === "consult" ? "consult" : "rh";
     if (!email || !name || (role === "rh" && !company)) return json({ error: "Nom, email et société obligatoires" }, 400);
     if (password.length < 10) return json({ error: "Mot de passe trop court (10 caractères minimum)" }, 400);
     const { data: created, error } = await admin.auth.admin.createUser({
@@ -60,6 +76,7 @@ Deno.serve(async (req) => {
     }
     const { error: pErr } = await admin.from("flotte_profiles").insert({
       user_id: created.user.id, email, name, company, role,
+      ...(role === "consult" ? { droits: ["voir:bilan"] } : {}),
     });
     if (pErr) {
       await admin.auth.admin.deleteUser(created.user.id);
@@ -72,6 +89,7 @@ Deno.serve(async (req) => {
     const id = String(body.user_id || "");
     if (!id) return json({ error: "user_id manquant" }, 400);
     if (id === who.user.id) return json({ error: "Vous ne pouvez pas supprimer votre propre compte" }, 400);
+    if (await estAdmin(id)) return json({ error: "Le compte administrateur ne peut pas être supprimé" }, 400);
     const { error } = await admin.auth.admin.deleteUser(id);
     if (error) return json({ error: error.message }, 500);
     return json({ ok: true });
@@ -81,6 +99,7 @@ Deno.serve(async (req) => {
     const id = String(body.user_id || "");
     const password = String(body.password || "");
     if (!id || password.length < 10) return json({ error: "Mot de passe trop court (10 caractères minimum)" }, 400);
+    if (id !== who.user.id && await estAdmin(id)) return json({ error: "Le mot de passe de l'administrateur ne se change pas ici" }, 400);
     const { error } = await admin.auth.admin.updateUserById(id, { password, user_metadata: { mdp_provisoire: true } });
     if (error) return json({ error: error.message }, 500);
     return json({ ok: true });

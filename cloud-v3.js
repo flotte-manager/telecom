@@ -316,6 +316,12 @@ async function enterApp(session) {
     loginError("Ce compte n'a pas d'accès à Flotte Manager. Contactez l'administrateur.");
     return;
   }
+  // Double authentification, si le compte l'a activée (mfa.js)
+  var mfaOk = false, mfaMsg = "";
+  try { mfaOk = await mfaConnexion(); } catch (e) { mfaMsg = "Vérification impossible : " + mfaErreur(e); }
+  if (!mfaOk) {
+    await SB.auth.signOut(); document.getElementById("login-pass").value = ""; loginError(mfaMsg); return;
+  }
   if ((session.user.user_metadata || {}).mdp_provisoire === true && !(await changerMdpOblige())) {
     await SB.auth.signOut(); document.getElementById("login-pass").value = ""; return;
   }
@@ -552,6 +558,7 @@ populateSettingsStats = function () {
   _origPopulateSettingsStats();
   var who = document.getElementById("current-pin-display");
   if (who && STATE.auth) who.textContent = STATE.auth.email || "";
+  mfaCarte();
 };
 
 // ─── Démarrage : reprendre la session si déjà connecté ───────────
