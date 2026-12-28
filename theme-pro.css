@@ -210,12 +210,19 @@ td.sp-cpt span { display:block; font-size:12px; color:var(--muted); margin-top:3
 .gps .sans { color:var(--orange); font-weight:600; }
 
 /* Demandes : déjà envoyées à l'opérateur (surbrillance verte) et restant à faire */
-.dt-suivi { display:inline-flex; gap:4px; margin-left:6px; vertical-align:middle; }
-.dt-suivi b { font-size:12px; font-weight:700; line-height:1.3; padding:2px 7px; border-radius:99px; white-space:nowrap; }
-.dt-suivi .oui { color:var(--green); background:color-mix(in srgb, var(--green) 14%, transparent); }
-.dt-suivi .non { color:var(--orange); background:color-mix(in srgb, var(--orange) 14%, transparent); }
-#stat-pending-box { white-space:nowrap; }
-#stat-pending-box .stat-val { display:inline-block; }
+.dt-suivi { display:inline-flex; align-items:center; gap:6px; margin-left:8px; vertical-align:middle; white-space:nowrap; font-size:13px; }
+.dt-suivi b { font-weight:800; }
+.dt-suivi b.oui { color:var(--green); }
+.dt-suivi b.non { color:var(--orange); }
+.dt-suivi em { font-style:normal; font-weight:500; color:var(--muted); }
+.dt-niv { display:inline-flex; gap:2px; width:52px; height:7px; border-radius:99px; overflow:hidden; }
+.dt-niv i { flex:1 1 0; min-width:4px; }
+.dt-niv .oui { background:var(--green); }
+.dt-niv .non { background:var(--orange); }
+.dt-suivi.grand { display:flex; gap:12px; margin:0 0 14px; font-size:16px; }
+.dt-suivi.grand .dt-niv { flex:1 1 auto; width:auto; min-width:60px; max-width:720px; height:14px; }
+#stat-pending-box .dt-suivi { margin:3px 0 0; }
+@media(max-width:720px) { .dt-suivi.grand { gap:8px; font-size:14px; } }
 #view-pending .req-card.envoyee { background:color-mix(in srgb, var(--green) 13%, var(--card-bg)); border-top-color:var(--green); border-right-color:var(--green); border-bottom-color:var(--green); }
 #pending-table-body tr.envoyee > td { background:color-mix(in srgb, var(--green) 13%, var(--card-bg)); }
 #pending-table-body .dt-env { display:inline-block; margin-top:4px; }
