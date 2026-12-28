@@ -52,7 +52,19 @@
 
   // Compteur « Demandes (n) » : les deux opérateurs
   var _stats = stats;
-  stats = function () { var s = _stats.apply(this, arguments); if (adm()) s.pending = all().length; return s; };
+  stats = function () { var s = _stats.apply(this, arguments); if (adm()) { var l = all(); s.pending = l.length; s.suivi = repartition(l); } return s; };
+  // « 42 envoyées · 19 à faire » : une demande d'accès RH est à faire, elle ne part pas chez l'opérateur
+  function repartition(l) {
+    if (!l.length) return "";
+    var oui = l.filter(function (x) { return !acces(x) && dejaEnvoye(x.r); }).length;
+    return '<span class="dt-suivi"><b class="oui">' + oui + " envoyée" + (oui > 1 ? "s" : "") + '</b><b class="non">' + (l.length - oui) + " à faire</b></span>";
+  }
+  var _us = updateStats;
+  updateStats = function () {
+    _us.apply(this, arguments); if (!adm()) return;
+    var b = $("stat-pending-box"), z = b && b.querySelector(".dt-suivi"); if (z) z.remove();
+    if (b) b.insertAdjacentHTML("beforeend", stats().suivi);
+  };
 
   function css() {
     if ($("dt-css")) return;
@@ -90,7 +102,7 @@
     });
     try { for (var i = 0; i < autres.length; i++) ok(await table(autres[i][0].op, "requests").update({ motif: autres[i][1] }).eq("uid", rowUid(autres[i][0].r))); }
     catch (e) { showToast("Non enregistré : " + e.message, "warn"); }
-    saveAll(); if (autres.length) await charger(); renderPending();
+    saveAll(); if (autres.length) await charger(); updateStats(); renderPending();
   }
   // Cocher une demande, en cartes ou en tableau
   document.addEventListener("change", function (e) {
@@ -116,11 +128,11 @@
   function entete() {
     barreRecherche();
     var l = all().filter(trouve), n = function (op) { return op === "Tous" ? l.length : l.filter(function (x) { return onglet(x) === op; }).length; };
-    $("pending-title").textContent = CHERCHE.trim() ? l.length + " trouvée" + (l.length > 1 ? "s" : "") + " sur " + all().length : "Demandes en attente (" + l.length + ")";
+    $("pending-title").innerHTML = (CHERCHE.trim() ? l.length + " trouvée" + (l.length > 1 ? "s" : "") + " sur " + all().length : "Demandes en attente (" + l.length + ")") + " " + repartition(l);
     var f = $("dt-filtre");
     if (!f) { f = document.createElement("div"); f.id = "dt-filtre"; var v = $("view-pending"); v.insertBefore(f, v.children[1]); }
     f.innerHTML = ["Tous"].concat(OPS, ACC).map(function (op) {
-      return '<button type="button" data-op="' + op + '" aria-pressed="' + (op === FILTRE) + '">' + (op === "Tous" ? "Tous" : badge(op)) + " (" + n(op) + ")</button>";
+      return '<button type="button" data-op="' + op + '" aria-pressed="' + (op === FILTRE) + '">' + (op === "Tous" ? "Tous" : badge(op)) + " (" + n(op) + ")" + (op === "Tous" || op === ACC ? "" : repartition(l.filter(function (x) { return onglet(x) === op; }))) + "</button>";
     }).join("");
     var ici = dansOnglet().filter(trouve).filter(function (x) { return !acces(x); }), oui = ici.filter(function (x) { return dejaEnvoye(x.r); }).length;
     f.innerHTML += '<span class="dt-sep"></span>' + [["tout", "Toutes"], ["non", "À envoyer (" + (ici.length - oui) + ")"], ["oui", "Déjà envoyées (" + oui + ")"]].map(function (e) {
@@ -163,7 +175,7 @@
     var carte = function (x) {
       var r = x.r, c = CLR[r.action] || "var(--blue)", att = r.status === "PENDING_FACTURE";
       var fields = [["MSISDN", r.msisdn], ["Nom", r.nom], ["Fonction", r.fonction], ["Dotation", dot(r)], ["Société", r.societe], [r.action === "ACCES" ? "E-mail" : "Zone", r.zone], [r.action === "REMPLACEMENT" ? "Nouvelle puce" : "IMSI", r.imsi]].filter(function (f) { return f[1]; });
-      return '<div class="req-card ' + (acces(x) ? "Acces" : x.op) + '" data-k="' + esc(x.k) + '"><div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:8px;margin-bottom:8px">' +
+      return '<div class="req-card ' + (acces(x) ? "Acces" : x.op + (dejaEnvoye(r) ? " envoyee" : "")) + '" data-k="' + esc(x.k) + '"><div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:8px;margin-bottom:8px">' +
         '<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">' + (acces(x) ? "" : '<input type="checkbox" class="dt-chk" aria-label="Choisir cette demande" data-k="' + esc(x.k) + '"' + (SEL.has(x.k) ? " checked" : "") + ">") + badge(onglet(x)) + '<span class="badge" style="color:' + c + ";border:1px solid " + c + '">' + esc(LBL[r.action] || r.action) + "</span>" +
         '<span style="font-size:12px;color:var(--muted)">' + esc(r.date) + " · " + esc(r.rh_name) + (r.rh_company ? " (" + esc(r.rh_company) + ")" : "") + "</span>" + etat(x) + "</div>" +
         '<div class="dt-act">' + (acces(x) ? "" : '<button class="btn btn-dark btn-sm" data-a="' + (dejaEnvoye(r) ? "pasenvoi" : "envoi") + '">' + (dejaEnvoye(r) ? "Pas envoyée" : "Marquer envoyée") + "</button>") + (x.op === "Orange" && Courriers.type(r) ? '<button class="btn btn-yellow btn-sm" data-a="lettre">Faire le courrier</button>' : "") + (peutDot(r) ? '<button class="btn btn-dark btn-sm" data-a="dot">Dotation</button>' : "") +
@@ -174,7 +186,7 @@
     };
     $("pending-list").innerHTML = (l.filter(function (x) { return !acces(x); }).length > 1 ? '<label class="dt-tous"><input type="checkbox" id="dt-tout">Tout choisir</label>' : "") + GROUPES.map(function (g) {
       var t = l.filter(function (x) { return genre(x) === g[0]; }); if (!t.length) return "";
-      return '<div class="dt-gr">' + (g[0] === "ACCES" ? "" : '<input type="checkbox" class="dt-gc" data-g="' + g[0] + '" aria-label="Choisir : ' + g[1] + '">') + '<button type="button" data-plier="' + g[0] + '" aria-expanded="' + !PLIE[g[0]] + '">' + g[1] + " (" + t.length + ")<i>" + (PLIE[g[0]] ? "Afficher" : "Masquer") + "</i></button></div>" + (PLIE[g[0]] ? "" : t.map(carte).join(""));
+      return '<div class="dt-gr">' + (g[0] === "ACCES" ? "" : '<input type="checkbox" class="dt-gc" data-g="' + g[0] + '" aria-label="Choisir : ' + g[1] + '">') + '<button type="button" data-plier="' + g[0] + '" aria-expanded="' + !PLIE[g[0]] + '">' + "<span>" + g[1] + " (" + t.length + ") " + (g[0] === "ACCES" || ETAT !== "tout" ? "" : repartition(t)) + "</span><i>" + (PLIE[g[0]] ? "Afficher" : "Masquer") + "</i></button></div>" + (PLIE[g[0]] ? "" : t.map(carte).join(""));
     }).join("") + (l.length ? '<div id="dt-barre"></div>' : "") || '<div class="empty"><div class="empty-icon">' + (CHERCHE.trim() ? "🔍" : "✅") + "</div>" + (CHERCHE.trim() ? "Aucune demande trouvée pour « " + esc(CHERCHE.trim()) + " »" : "Aucune demande en attente") + (FILTRE === "Tous" ? "" : FILTRE === ACC ? " d'accès RH" : " chez " + FILTRE) + "</div>";
     $("pending-list").querySelectorAll("[data-a]").forEach(function (b) {
       b.onclick = function () { var k = b.closest(".req-card").dataset.k; ({ ok: approuver, non: rejeter, dot: dotation, lettre: lettre, fiche: fiche, envoi: function (k) { marquer([get(k)], true); }, pasenvoi: function (k) { marquer([get(k)], false); } })[b.dataset.a](k); };
@@ -199,7 +211,7 @@
     var tb = $("pending-table-body"); if (!tb) return;
     tb.innerHTML = shown().map(function (x) {
       var r = x.r;
-      return '<tr><td style="text-align:center">' + (acces(x) ? '<button class="btn btn-green btn-sm" data-acces="' + esc(x.k) + '">Créer le compte</button>' : '<input type="checkbox" class="pending-chk dt-chk" data-k="' + esc(x.k) + '"' + (SEL.has(x.k) ? " checked" : "") + '>') + '</td><td>' + badge(onglet(x)) + "</td><td>" + esc(LBL[r.action] || r.action) + (etat(x) ? "<br>" + etat(x) : "") +
+      return '<tr' + (!acces(x) && dejaEnvoye(r) ? ' class="envoyee"' : "") + '><td style="text-align:center">' + (acces(x) ? '<button class="btn btn-green btn-sm" data-acces="' + esc(x.k) + '">Créer le compte</button>' : '<input type="checkbox" class="pending-chk dt-chk" data-k="' + esc(x.k) + '"' + (SEL.has(x.k) ? " checked" : "") + '>') + '</td><td>' + badge(onglet(x)) + "</td><td>" + esc(LBL[r.action] || r.action) + (etat(x) ? "<br>" + etat(x) : "") +
         '</td><td class="mono">' + esc(r.msisdn) + '</td><td style="font-weight:600">' + (esc(r.nom) || "—") + "</td><td>" + (esc(r.fonction) || "—") + "</td><td>" + (dot(r) || "—") +
         (peutDot(r) ? ' <button class="dot-edit-sm" title="Modifier la dotation">✏️</button>' : "") + "</td><td>" + (esc(r.societe) || "—") + "</td><td>" + (esc(r.zone) || "—") +
         '</td><td style="max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="' + esc(r.motif) + '">' + (esc(r.motif) || "—") + "</td><td>" + esc(r.date) + "</td><td>" + (esc(r.rh_name) || "—") + "</td></tr>";

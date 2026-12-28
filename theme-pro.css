@@ -208,3 +208,13 @@ td.sp-cpt span { display:block; font-size:12px; color:var(--muted); margin-top:3
 /* SIM GPS sans véhicule rattaché */
 .gps .veh { font-weight:600; }
 .gps .sans { color:var(--orange); font-weight:600; }
+
+/* Demandes : déjà envoyées à l'opérateur (surbrillance verte) et restant à faire */
+.dt-suivi { display:inline-flex; gap:5px; flex-wrap:wrap; margin-left:6px; vertical-align:middle; }
+.dt-suivi b { font-size:11.5px; font-weight:700; line-height:1.3; padding:2px 7px; border-radius:99px; white-space:nowrap; }
+.dt-suivi .oui { color:var(--green); background:color-mix(in srgb, var(--green) 14%, transparent); }
+.dt-suivi .non { color:var(--orange); background:color-mix(in srgb, var(--orange) 14%, transparent); }
+#stat-pending-box .dt-suivi { display:flex; margin:4px 0 0; }
+#view-pending .req-card.envoyee { background:color-mix(in srgb, var(--green) 13%, var(--card-bg)); border-top-color:var(--green); border-right-color:var(--green); border-bottom-color:var(--green); }
+#pending-table-body tr.envoyee > td { background:color-mix(in srgb, var(--green) 13%, var(--card-bg)); }
+#pending-table-body .dt-env { display:inline-block; margin-top:4px; }
