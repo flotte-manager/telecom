@@ -1,5 +1,6 @@
 // Gestion des comptes (RH, cellule de contrôle, consultation) — réservé à l'administrateur.
-// Actions : list | create | delete | set_password
+// Actions : list | create | delete | set_password | mfa | mfa_reset
+// mfa : activer ou désactiver la double authentification ; mfa_reset : enregistrer un nouveau téléphone.
 // mdp_provisoire : l'appli impose un nouveau mot de passe à la prochaine connexion.
 // Un compte administrateur ne se crée pas, ne se supprime pas et ne change pas de mot de passe d'ici.
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
@@ -102,6 +103,30 @@ Deno.serve(async (req) => {
     if (id !== who.user.id && await estAdmin(id)) return json({ error: "Le mot de passe de l'administrateur ne se change pas ici" }, 400);
     const { error } = await admin.auth.admin.updateUserById(id, { password, user_metadata: { mdp_provisoire: true } });
     if (error) return json({ error: error.message }, 500);
+    return json({ ok: true });
+  }
+
+  if (action === "mfa" || action === "mfa_reset") {
+    const ids = Array.isArray(body.user_ids) ? body.user_ids.map(String) : [];
+    if (!ids.length || (action === "mfa" && typeof body.actif !== "boolean")) return json({ error: "Requête invalide" }, 400);
+    for (const id of ids) {
+      if (await estAdmin(id)) return json({ error: "La double authentification de l'administrateur se règle dans Paramètres" }, 400);
+    }
+    // Désactiver ou changer de téléphone : on oublie les téléphones enregistrés
+    if (action === "mfa_reset" || body.actif === false) {
+      for (const id of ids) {
+        const { data, error } = await admin.auth.admin.mfa.listFactors({ userId: id });
+        if (error) return json({ error: error.message }, 500);
+        for (const f of data.factors) {
+          const { error: dErr } = await admin.auth.admin.mfa.deleteFactor({ id: f.id, userId: id });
+          if (dErr) return json({ error: dErr.message }, 500);
+        }
+      }
+    }
+    if (action === "mfa") {
+      const { error } = await admin.from("flotte_profiles").update({ mfa_requis: body.actif }).in("user_id", ids);
+      if (error) return json({ error: error.message }, 500);
+    }
     return json({ ok: true });
   }
 

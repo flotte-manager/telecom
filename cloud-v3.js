@@ -318,7 +318,7 @@ async function enterApp(session) {
   }
   // Double authentification, si le compte l'a activée (mfa.js)
   var mfaOk = false, mfaMsg = "";
-  try { mfaOk = await mfaConnexion(); } catch (e) { mfaMsg = "Vérification impossible : " + mfaErreur(e); }
+  try { mfaOk = await mfaConnexion(p.data.mfa_requis === true); } catch (e) { mfaMsg = "Vérification impossible : " + mfaErreur(e); }
   if (!mfaOk) {
     await SB.auth.signOut(); document.getElementById("login-pass").value = ""; loginError(mfaMsg); return;
   }
@@ -370,11 +370,13 @@ async function loadRHUsers() {
   try {
     var d = await callRHUsers({ action: "list" });
     STATE.rhUsers = (d.users || []).filter(function (u) { return u.role !== "admin"; }).map(function (u) {
-      return { _uid: u.user_id, role: u.role, name: u.name, company: u.company, extra: u.extra_companies || [], login: u.email,
+      return { _uid: u.user_id, role: u.role, name: u.name, company: u.company, extra: u.extra_companies || [], login: u.email, mfa: u.mfa_requis === true,
                createdAt: u.created_at ? new Date(u.created_at).toLocaleDateString("fr-FR") : "" };
     });
     var dr = await SB.from("flotte_profiles").select("user_id,droits");
     if (!dr.error) (dr.data || []).forEach(function (x) { var u = STATE.rhUsers.find(function (y) { return y._uid === x.user_id; }); if (u) u.droits = x.droits || []; });
+    var tel = await SB.rpc("flotte_mfa_etat");
+    if (!tel.error) STATE.rhUsers.forEach(function (u) { u.tel = (tel.data || []).indexOf(u._uid) >= 0; });
   } catch (e) { console.warn("loadRHUsers", e); }
 }
 
@@ -432,6 +434,7 @@ renderUsers = function () {
       '</div></div>' +
       (u.role === "consult" ? "" : '<button class="btn btn-dark btn-sm" style="flex-shrink:0" title="Sociétés gérées" onclick="editUserCompanies(\'' + u._uid + '\')">🏢</button>') +
       (u.droits && u.role !== "consult" ? '<button class="btn btn-sm ' + (u.droits.indexOf("coupure") >= 0 ? "btn-green" : "btn-dark") + '" style="flex-shrink:0" title="Donner ou retirer le droit de signaler une coupure" aria-pressed="' + (u.droits.indexOf("coupure") >= 0) + '" onclick="basculerDroitCoupure(\'' + u._uid + '\')">Coupures : ' + (u.droits.indexOf("coupure") >= 0 ? "oui" : "non") + "</button>" : "") +
+      mfaBoutons(u) +
       '<button class="btn btn-dark btn-sm" style="flex-shrink:0" title="Nouveau mot de passe" onclick="resetUserPassword(\'' + u._uid + '\')">🔑</button>' +
       '<button class="btn btn-red btn-sm" style="flex-shrink:0" onclick="deleteUser(\'' + u._uid + '\')">🗑️</button>' + (window.Consultation ? Consultation.choix(u) : "") +
       '</div>';

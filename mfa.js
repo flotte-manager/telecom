@@ -2,7 +2,9 @@
 //  DOUBLE AUTHENTIFICATION (code à 6 chiffres d'une application comme
 //  Microsoft Authenticator ou Google Authenticator)
 //  • À la connexion : le code est demandé à tout compte qui l'a activée
-//  • Paramètres : l'administrateur l'active et ajoute un téléphone de secours
+//  • Paramètres : l'administrateur l'active pour lui et ajoute un téléphone de secours
+//  • Utilisateurs RH : l'administrateur l'active ou la désactive pour chacun, ou l'active pour tous.
+//    La personne scanne alors le QR code à sa connexion suivante.
 //  La base l'exige aussi (fonction flotte_mfa_ok) : l'écran seul ne suffit pas.
 // ═══════════════════════════════════════════════════════════════════
 function mfaErreur(e) {
@@ -68,9 +70,11 @@ function mfaTexte(t) {
 }
 
 // Appelée par enterApp : true si l'on peut entrer
-async function mfaConnexion() {
+// requis : l'administrateur a activé la double authentification pour ce compte
+async function mfaConnexion(requis) {
   var a = await mfaAppareils();
-  if (!a.actifs.length) return true;
+  if (!a.actifs.length) return !requis || mfaEnregistrer("Protégez votre compte",
+    "La double authentification est activée pour votre compte. " + MFA_AIDE, a);
   var n = await SB.auth.mfa.getAuthenticatorAssuranceLevel();
   if (n.error) throw n.error;
   if (n.data.currentLevel === "aal2") return true;
@@ -82,28 +86,34 @@ async function mfaConnexion() {
   });
 }
 
+// QR code à scanner puis code à confirmer. Renvoie true si le téléphone est enregistré.
+async function mfaEnregistrer(titre, texte, a) {
+  // Une activation abandonnée laisse un téléphone non confirmé : on l'enlève
+  for (var f of a.tous) if (f.status !== "verified") await SB.auth.mfa.unenroll({ factorId: f.id });
+  var noms = a.actifs.map(function (x) { return x.friendly_name; }), i = 1;
+  while (noms.indexOf("Téléphone " + i) >= 0) i++;
+  var r = await SB.auth.mfa.enroll({ factorType: "totp", issuer: "Flotte Manager", friendlyName: "Téléphone " + i });
+  if (r.error) throw r.error;
+  var corps = mfaTexte(texte);
+  var img = document.createElement("img");
+  img.alt = "QR code à scanner";
+  img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(r.data.totp.qr_code.replace(/^data:image\/svg\+xml;[^,]*,/, ""));
+  img.style.cssText = "display:block;width:200px;height:200px;margin:14px auto;background:#fff;padding:8px;border-radius:8px";
+  var cle = document.createElement("div");
+  cle.style.cssText = "font-size:12px;overflow-wrap:anywhere;text-align:center";
+  cle.textContent = "Si vous ne pouvez pas scanner, saisissez cette clé dans l'application : " + r.data.totp.secret;
+  corps.appendChild(img); corps.appendChild(cle);
+  var ok = await mfaFenetre({ titre: titre, corps: corps,
+    envoyer: function (code) { return mfaVerifier(r.data.id, code); } });
+  if (!ok) await SB.auth.mfa.unenroll({ factorId: r.data.id });
+  return ok;
+}
+var MFA_AIDE = "Sur votre téléphone, ouvrez Microsoft Authenticator ou Google Authenticator, ajoutez un compte et scannez ce QR code. Entrez ensuite le code affiché.";
+
 async function mfaActiver() {
   try {
-    var a = await mfaAppareils();
-    // Une activation abandonnée laisse un téléphone non confirmé : on l'enlève
-    for (var f of a.tous) if (f.status !== "verified") await SB.auth.mfa.unenroll({ factorId: f.id });
-    var noms = a.actifs.map(function (x) { return x.friendly_name; }), i = 1;
-    while (noms.indexOf("Téléphone " + i) >= 0) i++;
-    var r = await SB.auth.mfa.enroll({ factorType: "totp", issuer: "Flotte Manager", friendlyName: "Téléphone " + i });
-    if (r.error) throw r.error;
-    var corps = mfaTexte("Dans Microsoft Authenticator ou Google Authenticator, ajoutez un compte, scannez ce QR code, puis entrez le code affiché.");
-    var img = document.createElement("img");
-    img.alt = "QR code à scanner";
-    img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(r.data.totp.qr_code.replace(/^data:image\/svg\+xml;[^,]*,/, ""));
-    img.style.cssText = "display:block;width:200px;height:200px;margin:14px auto;background:#fff;padding:8px;border-radius:8px";
-    var cle = document.createElement("div");
-    cle.style.cssText = "font-size:12px;word-break:break-all;text-align:center";
-    cle.textContent = "Sans appareil photo, saisissez cette clé : " + r.data.totp.secret;
-    corps.appendChild(img); corps.appendChild(cle);
-    var ok = await mfaFenetre({ titre: "Enregistrer un téléphone", corps: corps,
-      envoyer: function (code) { return mfaVerifier(r.data.id, code); } });
-    if (ok) showToast("✅ Téléphone enregistré : le code sera demandé à la connexion");
-    else await SB.auth.mfa.unenroll({ factorId: r.data.id });
+    if (await mfaEnregistrer("Enregistrer un téléphone", MFA_AIDE, await mfaAppareils()))
+      showToast("✅ Téléphone enregistré : le code sera demandé à la connexion");
   } catch (e) { showToast("❌ " + mfaErreur(e), "warn"); }
   mfaCarte();
 }
@@ -145,4 +155,38 @@ async function mfaCarte() {
   plus.textContent = a.length ? "Ajouter un téléphone" : "Activer";
   plus.onclick = async function () { plus.disabled = true; await mfaActiver(); };
   c.appendChild(plus);
+}
+
+// ─── Utilisateurs RH : l'administrateur décide pour chacun ─────────
+function mfaBoutons(u) {
+  var b = function (cls, titre, action, texte) {
+    return '<button class="btn btn-sm ' + cls + '" style="flex-shrink:0" title="' + titre + '" onclick="' + action + "('" + u._uid + "')\">" + texte + "</button>";
+  };
+  return b(u.mfa ? "btn-green" : "btn-dark", "Activer ou désactiver la double authentification", "mfaBasculer",
+      "Double auth. : " + (!u.mfa ? "non" : u.tel ? "oui" : "oui, téléphone à enregistrer")) +
+    (u.tel ? b("btn-dark", "Téléphone perdu ou changé : en enregistrer un autre", "mfaNouveauTel", "📱 Nouveau téléphone") : "");
+}
+async function mfaEnvoyer(payload, message) {
+  try { await callRHUsers(payload); showToast(message); }
+  catch (e) { showToast("❌ " + e.message, "warn"); }
+  await loadRHUsers(); renderUsers();
+}
+function mfaTrouver(id) { return STATE.rhUsers.find(function (x) { return x._uid === id; }); }
+async function mfaBasculer(id) {
+  var u = mfaTrouver(id); if (!u) return;
+  if (!confirm(u.mfa ? "Désactiver la double authentification de " + u.name + " ?\n\nSon mot de passe suffira pour entrer."
+    : "Activer la double authentification pour " + u.name + " ?\n\nÀ sa prochaine connexion, cette personne devra scanner un QR code avec son téléphone.")) return;
+  await mfaEnvoyer({ action: "mfa", user_ids: [id], actif: !u.mfa }, "Double authentification " + (u.mfa ? "désactivée" : "activée") + " pour " + u.name);
+}
+async function mfaNouveauTel(id) {
+  var u = mfaTrouver(id);
+  if (!u || !confirm("Oublier le téléphone de " + u.name + " ?\n\nUn nouveau QR code lui sera présenté à sa prochaine connexion.")) return;
+  await mfaEnvoyer({ action: "mfa_reset", user_ids: [id] }, u.name + " pourra enregistrer un nouveau téléphone");
+}
+async function mfaPourTous() {
+  var l = STATE.rhUsers.filter(function (u) { return !u.mfa; });
+  if (!l.length) { showToast("Elle est déjà activée pour tous les comptes"); return; }
+  if (!confirm("Activer la double authentification pour " + l.length + " compte(s) ?\n\n" + l.map(function (u) { return "• " + u.name; }).join("\n") +
+    "\n\nChacun devra scanner un QR code avec son téléphone à sa prochaine connexion.")) return;
+  await mfaEnvoyer({ action: "mfa", user_ids: l.map(function (u) { return u._uid; }), actif: true }, "Double authentification activée pour " + l.length + " compte(s)");
 }
